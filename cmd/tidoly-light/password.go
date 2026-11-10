@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/tidoly-com/stow/internal/immich"
+	"github.com/tidoly-com/stow/internal/account"
 	"github.com/tidoly-com/stow/internal/install"
 	"github.com/tidoly-com/stow/internal/library"
 	"github.com/tidoly-com/stow/internal/store"
@@ -107,7 +107,7 @@ func setOwnerPassword(configFile, dataDir string) error {
 	if len(first) < 4 || len(first) > 200 {
 		return errors.New("비밀번호는 네 글자 이상이어야 합니다")
 	}
-	if err := st.SetPassword(ctx, owner.ID, immich.HashPassword(first)); err != nil {
+	if err := st.SetPassword(ctx, owner.ID, account.HashPassword(first)); err != nil {
 		return err
 	}
 	fmt.Println("바꿨습니다. 집 안에서 이 서버의 로그인 주소와 새 비밀번호로 로그인하세요.")

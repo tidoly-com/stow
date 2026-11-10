@@ -19,7 +19,7 @@ var (
 // put a window in front; that one — the tray, or a second start — allows the window's process first.
 func raiseWindow(pid int) {
 	allowSetForegroundWindow.Call(uintptr(pid))
-	raise(frontName)
+	raise(frontName())
 }
 
 // showWindow is the window process: the server's pages in a window of their own, until it is closed. It is
@@ -27,14 +27,14 @@ func raiseWindow(pid int) {
 func showWindow(url string) {
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus:     true,
-		WindowOptions: webview2.WindowOptions{Title: "tidoly stow", Width: 1200, Height: 860, Center: true},
+		WindowOptions: webview2.WindowOptions{Title: app.Name, Width: 1200, Height: 860, Center: true},
 	})
 	if w == nil { // no WebView2 here: the browser does
 		openBrowserAt(url)
 		return
 	}
 	defer w.Destroy()
-	listen(frontName, func() { // the tray or a second start asks: come to the front, restored
+	listen(frontName(), func() { // the tray or a second start asks: come to the front, restored
 		w.Dispatch(func() {
 			hwnd := uintptr(w.Window())
 			if r, _, _ := isIconic.Call(hwnd); r != 0 {
@@ -48,7 +48,7 @@ func showWindow(url string) {
 	if answers(url) {
 		w.Navigate(url)
 	} else { // the server is still coming up: say so, then go
-		w.SetHtml(loading)
+		w.SetHtml(loadingPage())
 		go whenAnswers(url, func() { w.Dispatch(func() { w.Navigate(url) }) })
 	}
 	w.Run()

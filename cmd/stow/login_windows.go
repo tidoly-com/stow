@@ -14,10 +14,9 @@ import (
 // with --login. Turning it off in Settings → Apps → Startup marks it elsewhere and leaves the entry, so a
 // present entry is not taken as "on" by itself — see firstLogin.
 
-const (
-	runKey   = `Software\Microsoft\Windows\CurrentVersion\Run`
-	runValue = "tidoly stow"
-)
+const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+
+func runValue() string { return app.Name }
 
 func loginCommand() string { return `"` + self() + `" --login` }
 
@@ -27,7 +26,7 @@ func readRun() (string, bool) {
 		return "", false
 	}
 	defer k.Close()
-	v, _, err := k.GetStringValue(runValue)
+	v, _, err := k.GetStringValue(runValue())
 	return v, err == nil
 }
 
@@ -44,14 +43,14 @@ func writeLoginAgent() error {
 		return err
 	}
 	defer k.Close()
-	return k.SetStringValue(runValue, loginCommand())
+	return k.SetStringValue(runValue(), loginCommand())
 }
 
 // removeLoginAgent stops the app opening at login — for a PC that only looks at another's photos. The
 // mark of the first start goes too, so that keeping photos here again turns it back on.
 func removeLoginAgent(dir string) {
 	if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
-		k.DeleteValue(runValue)
+		k.DeleteValue(runValue())
 		k.Close()
 	}
 	os.Remove(filepath.Join(dir, "login-item"))

@@ -25,9 +25,9 @@ import (
 // What differs on Windows: where things are, how the server is asked to stop (there is no SIGTERM), how
 // a second start and the install script reach the running one, how to tell the user.
 
-func settingsDir() string { return filepath.Join(os.Getenv("APPDATA"), "tidoly-stow") }
+func settingsDir() string { return filepath.Join(os.Getenv("APPDATA"), app.Dir) }
 
-func logsDir() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), "tidoly-stow", "logs") }
+func logsDir() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), app.Dir, "logs") }
 
 // binDir is where the server and its helpers are: bin\ beside this program.
 func binDir() (string, error) {
@@ -59,23 +59,21 @@ func quietly(cmd *exec.Cmd) (askToStop func()) {
 }
 
 // Names the running program and a second start or the install script share, in this user's session.
-const (
-	instanceName = `Local\tidoly-stow`
-	openName     = `Local\tidoly-stow-open`
-	quitName     = `Local\tidoly-stow-quit`
-	frontName    = `Local\tidoly-stow-front`
-)
+func instanceName() string { return `Local\` + app.Dir }
+func openName() string     { return `Local\` + app.Dir + `-open` }
+func quitName() string     { return `Local\` + app.Dir + `-quit` }
+func frontName() string    { return `Local\` + app.Dir + `-front` }
 
 var instance windows.Handle // held while this program runs
 
 // firstInstance says whether this is the only tidoly stow running. If not, it asks the running one to
 // open its window — what opening a running app does on the Mac.
 func firstInstance() bool {
-	name, _ := windows.UTF16PtrFromString(instanceName)
+	name, _ := windows.UTF16PtrFromString(instanceName())
 	h, err := windows.CreateMutex(nil, false, name)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		allowSetForegroundWindow.Call(^uintptr(0)) // ASFW_ANY: the user opened this one, the window may come forward
-		raise(openName)
+		raise(openName())
 		return false
 	}
 	instance = h
@@ -83,13 +81,15 @@ func firstInstance() bool {
 }
 
 // listenReopen opens the window when another start asks for it.
-func listenReopen() { listen(openName, func() { go openWindow() }) }
+func listenReopen() { listen(openName(), func() { go openWindow() }) }
 
 // listenQuit passes a request to quit — from the install script, by askToQuit — on as SIGTERM would be.
-func listenQuit(quitting chan<- os.Signal) { listen(quitName, func() { quitting <- syscall.SIGTERM }) }
+func listenQuit(quitting chan<- os.Signal) {
+	listen(quitName(), func() { quitting <- syscall.SIGTERM })
+}
 
 // askToQuit asks a running tidoly stow to quit as from its menu.
-func askToQuit() { raise(quitName) }
+func askToQuit() { raise(quitName()) }
 
 func listen(name string, do func()) {
 	n, _ := windows.UTF16PtrFromString(name)
@@ -155,7 +155,7 @@ func openURL(u string) { openBrowserAt(u) }
 func alert(text string) {
 	log.Print(text)
 	t, _ := windows.UTF16PtrFromString(text)
-	c, _ := windows.UTF16PtrFromString("tidoly stow")
+	c, _ := windows.UTF16PtrFromString(app.Name)
 	windows.MessageBox(0, t, c, windows.MB_OK|windows.MB_ICONWARNING)
 }
 
@@ -183,24 +183,22 @@ func windowClosed() {
 	script := `[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
 $x = New-Object Windows.Data.Xml.Dom.XmlDocument
-$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>tidoly stow 는 계속 돌고 있습니다</text><text>트레이에서 폰 사진을 받습니다. 끄려면 트레이 아이콘 → 끝내기.</text></binding></visual></toast>')
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('` + notifierID + `').Show([Windows.UI.Notifications.ToastNotification]::new($x))`
+$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>` + app.Name + ` 는 계속 돌고 있습니다</text><text>` + app.Running + `</text></binding></visual></toast>')
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('` + app.Notifier + `').Show([Windows.UI.Notifications.ToastNotification]::new($x))`
 	toast := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(script))
 	toast.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	toast.Start()
 }
 
-const notifierID = "tidoly.stow"
-
 // registerNotifier lets notifications come under tidoly stow's name and icon — an app without a package
 // is known to Windows by this key.
 func registerNotifier() {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+notifierID, registry.SET_VALUE)
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+app.Notifier, registry.SET_VALUE)
 	if err != nil {
 		return
 	}
 	defer k.Close()
-	k.SetStringValue("DisplayName", "tidoly stow")
+	k.SetStringValue("DisplayName", app.Name)
 	icon := filepath.Join(settingsDir(), "icon.png")
 	if os.WriteFile(icon, tray64, 0o644) == nil {
 		k.SetStringValue("IconUri", icon)

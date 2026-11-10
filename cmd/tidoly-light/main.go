@@ -29,17 +29,12 @@ import (
 
 	"github.com/tidoly-com/stow/internal/account"
 	"github.com/tidoly-com/stow/internal/certs"
-	"github.com/tidoly-com/stow/internal/coupons"
 	"github.com/tidoly-com/stow/internal/disk"
-	"github.com/tidoly-com/stow/internal/faces"
-	"github.com/tidoly-com/stow/internal/immich"
 	"github.com/tidoly-com/stow/internal/install"
-	"github.com/tidoly-com/stow/internal/jobs"
 	"github.com/tidoly-com/stow/internal/library"
 	"github.com/tidoly-com/stow/internal/media"
 	"github.com/tidoly-com/stow/internal/nearby"
 	"github.com/tidoly-com/stow/internal/store"
-	"github.com/tidoly-com/stow/internal/thumbs"
 	"github.com/tidoly-com/stow/internal/tunnel"
 	"github.com/tidoly-com/stow/internal/update"
 	"github.com/tidoly-com/stow/internal/vpn"
@@ -53,6 +48,22 @@ var extensions []func(pages *web.Web, dataDir, hidden string) error
 // alone is set, in init, by a build that has no photos (#47): it stands on the accounts alone, answers no
 // Immich app, runs no photo work, and its first extension's pages are all there is.
 var alone bool
+
+// wraps stand in front of everything this server answers, in the order put; a build puts its own, in init.
+var wraps []func(http.Handler) http.Handler
+
+// photoSetup is what the photo server is made of (photos.go).
+type photoSetup struct {
+	st                               *store.Store
+	lib                              *library.Library
+	hidden                           string
+	faceHelper, couponHelper, ffmpeg string
+	faceThreshold                    float64
+	name, publicURL, homeURL, slug   string
+	key                              ed25519.PublicKey
+	linked                           func(account.Link)
+	https                            func(string) bool
+}
 
 // defaultListen and defaultUpdateURL are this build's port and where its releases are; a build of another
 // program (Plus, #47) puts its own, in init, so that both can run on one PC and neither takes the other's.
@@ -175,46 +186,24 @@ func main() {
 
 	// Who comes in stands under every build; the photo server only where there are photos (#47).
 	var (
-		api    *immich.Server
-		acc    *account.Accounts
-		root   http.Handler
-		runner *jobs.Runner
+		photos   *photoServer
+		acc      *account.Accounts
+		root     http.Handler
+		aloneSrv *aloneServer
 	)
-	var helper, helperLater *faces.Helper
-	sface := sfaceModel(hidden)
 	if alone {
 		acc = account.New(account.Config{PublicURL: *publicURL, HomeURL: *homeURL, HomeKey: key, Link: account.Link{Slug: *slug},
 			Linked: out.set, HTTPS: keeper.Have}, st)
-		root = newAloneServer(acc)
+		aloneSrv = newAloneServer(acc)
+		root = aloneSrv
 	} else {
-		// The face helper: ready now, or — ours, whose model is fetched on first start — once the model is here.
-		if fields := command(*faceHelper); len(fields) == 1 && strings.HasPrefix(filepath.Base(fields[0]), "stow-faces") {
-			h := faces.New([]string{fields[0], "-models", filepath.Dir(sface.Path)})
-			defer h.Close()
-			if exists(sface.Path) {
-				helper = h
-			} else {
-				helperLater = h
-			}
-		} else if len(fields) > 0 {
-			helper = faces.New(fields)
-			defer helper.Close()
-		}
-		var couponHelp *coupons.Helper
-		if fields := command(*couponHelper); len(fields) > 0 {
-			couponHelp = coupons.New(fields)
-			defer couponHelp.Close()
-		}
-		runner = jobs.NewRunner(st)
-		api = immich.New(immich.Config{
-			Faces: helper, FaceThreshold: *faceThreshold, Coupons: couponHelp,
-			Name: serverName(*name), PublicURL: *publicURL, HomeURL: *homeURL, HomeKey: key, Link: immich.Link{Slug: *slug},
-			Linked:   out.set,
-			HTTPS:    keeper.Have,
-			JobKinds: []string{"metadata", "thumbnail"},
-			Thumbs:   &thumbs.Maker{Dir: filepath.Join(hidden, "derived"), FFmpeg: findFFmpeg(*ffmpeg)},
-		}, st, lib, runner)
-		acc, root = api.Accounts, api
+		photos = newPhotoServer(photoSetup{st: st, lib: lib, hidden: hidden, faceHelper: *faceHelper, couponHelper: *couponHelper, ffmpeg: *ffmpeg,
+			faceThreshold: *faceThreshold, name: *name, publicURL: *publicURL, homeURL: *homeURL, slug: *slug, key: key, linked: out.set, https: keeper.Have})
+		defer photos.close()
+		acc, root = photos.accounts(), photos.handler()
+	}
+	for _, wrap := range wraps {
+		root = wrap(root)
 	}
 	updates := &update.Checker{Current: version, Base: *updateURL}
 	// WireGuard from anywhere, on the same port number over UDP: off until the owner switches it on
@@ -231,15 +220,7 @@ func main() {
 		SetAutoAdd: acc.SetAutoAdd, Block: acc.Block, Arrivals: acc.Arrivals, SeenArrivals: acc.SeenArrivals,
 		Contact: *homeURL + "/contact"}
 	if !alone {
-		if err := api.LoadLocations(ctx); err != nil {
-			log.Fatalf("storage: %v", err)
-		}
-		pages.FacesState, pages.SetFaces, pages.CouponDays, pages.SetCoupons = api.FacesState, api.SetFaces, api.CouponDays(), api.SetCoupons
-		pages.ScreenshotsOn, pages.SetScreenshots, pages.Changed, pages.Events = api.ScreenshotsOn, api.SetScreenshots, api.Changed, api.WebEvents
-		pages.LocationDir, pages.AddLocation = api.LocationDir, api.AddLocation
-		pages.Links = web.LinkFuncs{On: api.LinksOn, Open: api.OpenLink, Unlock: api.UnlockLink, New: api.NewSharedLink, Address: api.LinkAddress, Hash: immich.HashPassword}
-		pages.AddFolder, pages.PauseFolder, pages.ScanFolder, pages.RemoveFolder, pages.FolderState = api.AddFolder, api.PauseFolder, api.ScanFolder, api.RemoveFolder, folderState(api)
-		pages.Trash, pages.Restore, pages.Empty, pages.Days = api.Trash, api.Restore, api.EmptyTrash, immich.TrashDays
+		photos.attach(ctx, pages)
 	}
 	for _, add := range extensions {
 		if err := add(pages, *dataDir, hidden); err != nil {
@@ -247,76 +228,9 @@ func main() {
 		}
 	}
 	if alone {
-		root.(*aloneServer).mux.Handle("/", pages.Handler(acc.WebLoginStart, acc.WebLogout))
+		aloneSrv.mux.Handle("/", pages.Handler(acc.WebLoginStart, acc.WebLogout))
 	} else {
-		api.Pages(pages.Handler(acc.WebLoginStart, acc.WebLogout))
-		runner.Handle("metadata", api.ReadMetadata)
-		runner.Handle("place", api.NamePlace)
-		runner.Handle("thumbnail", api.MakeThumbnail)
-		runner.Handle(store.AskedKind, api.MakeFull)
-		if helper != nil || helperLater != nil {
-			runner.Handle("face", api.FindFaces)
-		}
-		if helper != nil {
-			if n, err := api.QueueMissingFaces(ctx); err != nil {
-				log.Printf("faces: %v", err)
-			} else if n > 0 {
-				log.Printf("faces: %d photos not looked at yet, queued", n)
-			}
-		}
-		if helperLater != nil {
-			api.WaitForFaces()
-			go fetchFaceModel(ctx, sface, func() {
-				if err := api.EnableFaces(ctx, helperLater); err != nil {
-					log.Printf("faces: %v", err)
-				}
-				runner.Wake()
-			})
-		}
-		runner.Handle("coupon", api.FindCoupon)
-		if n, err := api.QueueMissingCoupons(ctx); err != nil {
-			log.Printf("coupons: %v", err)
-		} else if n > 0 {
-			log.Printf("coupons: %d pictures not looked at yet, queued", n)
-		}
-		go func() { // photos read before a face repeated in one photo was taken as one
-			if n, err := api.LookAgainAtRepeats(ctx); err != nil {
-				log.Printf("faces: %v", err)
-			} else if n > 0 {
-				log.Printf("faces: %d photos with the same face more than once, looked at again", n)
-			}
-		}()
-		go func() { // pictures read before screenshots were gathered, or while it was switched off
-			if n, err := api.FileScreenshots(ctx); err != nil {
-				log.Printf("screenshots: %v", err)
-			} else if n > 0 {
-				log.Printf("screenshots: %d put in the album", n)
-			}
-		}()
-		if n, err := api.QueueUndated(ctx); err != nil {
-			log.Printf("undated photos: %v", err)
-		} else if n > 0 {
-			log.Printf("undated photos: %d whose day can now be told, read again", n)
-		}
-		if n, err := api.QueueMissingThumbnails(ctx); err != nil {
-			log.Printf("thumbnails: %v", err)
-		} else if n > 0 {
-			log.Printf("thumbnails: %d photos without small pictures, queued", n)
-		}
-		if n, err := st.QueueMissingPlaces(ctx); err != nil {
-			log.Printf("places: %v", err)
-		} else if n > 0 {
-			log.Printf("places: %d photos with coordinates and no place name yet, queued", n)
-		}
-		go func() { // in the background: a large library must not keep the server from coming up
-			if n, err := api.PairLivePhotos(ctx); err != nil {
-				log.Printf("live photos: %v", err)
-			} else if n > 0 {
-				log.Printf("live photos: %d short videos put together with their photos", n)
-			}
-		}()
-		go runner.Run(ctx, *workers)
-		api.ScanFolders(ctx) // in the background: folders that are only read, as they are now
+		photos.serve(ctx, pages.Handler(acc.WebLoginStart, acc.WebLogout), *workers)
 	}
 	// a removed member's session closes within a minute
 	go acc.WatchMembers(ctx, time.Minute)
@@ -328,8 +242,7 @@ func main() {
 	}
 	go updates.Run(ctx)
 	if !alone {
-		go api.PurgeTrash(ctx)
-		go api.Remember(ctx)
+		photos.keep(ctx)
 	}
 
 	srv := &http.Server{Addr: *listen, Handler: root, ReadHeaderTimeout: 10 * time.Second}
@@ -387,39 +300,6 @@ func command(given string) []string {
 		return []string{given}
 	}
 	return strings.Fields(given)
-}
-
-// sfaceModel is the face helper's model that is not carried in the app — 37 MB — fetched into the hidden
-// folder on first start (stow issue #10). OpenCV's, Apache-2.0, at the commit it last changed in.
-func sfaceModel(hidden string) install.Part {
-	return install.Part{
-		Name:   "얼굴 모델 (SFace)",
-		URL:    "https://media.githubusercontent.com/media/opencv/opencv_zoo/ba91a3b91d00d76e86540d4013f944bd6b514e39/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
-		SHA256: "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
-		Path:   filepath.Join(hidden, "models", "face_recognition_sface_2021dec.onnx"),
-	}
-}
-
-// fetchFaceModel fetches the model, trying again every ten minutes while it cannot, then calls ready.
-func fetchFaceModel(ctx context.Context, model install.Part, ready func()) {
-	os.MkdirAll(filepath.Dir(model.Path), 0o755)
-	for {
-		log.Printf("faces: fetching %s", model.URL)
-		var progress install.Progress
-		install.Fetch(ctx, []install.Part{model}, &progress)
-		if report := progress.Report(); report.Finished && report.Error == "" {
-			log.Printf("faces: model in place")
-			ready()
-			return
-		} else {
-			log.Printf("faces: model not fetched: %s — again in ten minutes", report.Error)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(10 * time.Minute):
-		}
-	}
 }
 
 // serverName is what this server is called on the other devices: the name given, or this computer's.
@@ -636,19 +516,6 @@ func reachable(listen string) string {
 		}
 	}
 	return net.JoinHostPort("127.0.0.1", port)
-}
-
-// folderState hands the web pages what the server knows of the latest look at a read-only folder.
-func folderState(api *immich.Server) func(string) (web.FolderState, bool) {
-	return func(id string) (web.FolderState, bool) {
-		scan := api.FolderScan(id)
-		if scan == nil {
-			return web.FolderState{}, false
-		}
-		failure, _ := scan.Failure.Load().(string)
-		return web.FolderState{Running: scan.Running.Load(), Seen: scan.Seen.Load(), Added: scan.Added.Load(), Same: scan.Same.Load(), Gone: scan.Gone.Load(),
-			Total: scan.Total.Load(), Counted: scan.Counted.Load(), Failure: failure}, true
-	}
 }
 
 // aloneServer answers a build without photos: its pages, and the end of a browser's login with tidoly,
