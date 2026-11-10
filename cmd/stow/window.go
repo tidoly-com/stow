@@ -113,7 +113,12 @@ b{color:#0F766E;font-size:28px;letter-spacing:-.5px}b span{color:#64748b;font-we
 i{width:28px;height:28px;border:3px solid #E6F7F4;border-top-color:#0F766E;border-radius:50%;animation:r .9s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 @media (prefers-color-scheme:dark){body{background:#0b1220;color:#94a3b8}b{color:#2DD4BF}i{border-color:#123F3B;border-top-color:#2DD4BF}}
-</style></head><body><b><span>tidoly</span>stow</b><i></i><p>{{opening}}</p></body></html>`
+small{font-size:13px;opacity:.8}
+</style></head><body><b><span>tidoly</span>stow</b><i></i><p>{{opening}}</p><small id="t"></small>
+<script>
+var s=0,t=document.getElementById("t");
+setInterval(function(){s++;t.textContent=s<20?s+"초":s<90?s+"초 — 처음 뜰 때나 PC 가 바쁠 때는 1분쯤 걸립니다":s+"초 — 오래 걸립니다. 트레이 아이콘 → 끝내기 뒤 다시 열어 보세요";},1000);
+</script></body></html>`
 
 // answers says whether the tidoly stow at the page's address answers.
 func answers(page string) bool {

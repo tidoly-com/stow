@@ -348,7 +348,7 @@ func (w *Web) Handler(loginStart, logout http.HandlerFunc) http.Handler {
 	m.HandleFunc("POST /admin/users/password", w.page(w.adminUsers))
 	m.HandleFunc("GET /auth/start", loginStart)
 	m.HandleFunc("POST /logout", logout)
-	if w.Alone {
+	if w.Alone && len(w.Spaces) > 0 { // a build without photos and without a space of its own has no first page
 		m.HandleFunc("GET /{$}", func(rw http.ResponseWriter, r *http.Request) {
 			http.Redirect(rw, r, w.Spaces[0].Link, http.StatusSeeOther)
 		})
