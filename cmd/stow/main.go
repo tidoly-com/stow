@@ -39,9 +39,6 @@ import (
 	"github.com/tidoly-com/stow/internal/install"
 )
 
-// port is stow's port everywhere (decided 2026-10-14).
-const port = 30891
-
 func main() {
 	if len(os.Args) == 3 && os.Args[1] == "--window" {
 		showWindow(os.Args[2])
@@ -86,7 +83,7 @@ func main() {
 			return
 		}
 		if !free() {
-			alert(fmt.Sprintf("다른 프로그램이 포트 %d 을 쓰고 있어 tidoly stow 를 띄울 수 없습니다.\n\n그 프로그램을 끈 뒤 다시 열어 주세요.", port))
+			alert(fmt.Sprintf("다른 프로그램이 포트 %d 을 쓰고 있어 %s 를 띄울 수 없습니다.\n\n그 프로그램을 끈 뒤 다시 열어 주세요.", app.Port, app.Name))
 			return
 		}
 		serve(ctx, srv, atLogin)
@@ -113,7 +110,7 @@ func serve(ctx context.Context, srv *server, quiet bool) {
 			}
 			firstLogin(filepath.Dir(srv.config))
 		} else {
-			alert("tidoly stow 서버가 뜨지 않았습니다. 기록: " + srv.log)
+			alert(app.Name + " 서버가 뜨지 않았습니다. 기록: " + srv.log)
 		}
 	}()
 }
@@ -175,8 +172,8 @@ func (s *server) keep(ctx context.Context) {
 
 // ownerReset asks the server program for a link that sets the owner's password again (-reset-owner).
 func (s *server) ownerReset() (string, error) {
-	out, err := exec.Command(filepath.Join(s.bin, program("tidoly-light")), "-config", s.config,
-		"-listen", fmt.Sprintf("0.0.0.0:%d", port), "-reset-owner").Output()
+	out, err := exec.Command(filepath.Join(s.bin, program("tidoly-light")), append(s.args(),
+		"-listen", fmt.Sprintf("0.0.0.0:%d", app.Port), "-reset-owner")...).Output()
 	if err != nil {
 		return "", err
 	}
@@ -193,13 +190,7 @@ func (s *server) run(ctx context.Context) error {
 		return err
 	}
 	defer out.Close()
-	args := []string{"-config", s.config, "-listen", fmt.Sprintf("0.0.0.0:%d", port), "-public-url", address(), "-name", computerName()}
-	if helper := filepath.Join(s.bin, program("stow-coupons")); exists(helper) {
-		args = append(args, "-coupon-helper", helper)
-	}
-	if helper := filepath.Join(s.bin, program("stow-faces")); exists(helper) && facesRunHere() {
-		args = append(args, "-face-helper", helper)
-	}
+	args := append([]string{"-listen", fmt.Sprintf("0.0.0.0:%d", app.Port), "-public-url", address(), "-name", computerName()}, s.args()...)
 	cmd := exec.Command(filepath.Join(s.bin, program("tidoly-light")), args...)
 	cmd.Stdout, cmd.Stderr = out, out
 	askToStop := quietly(cmd)
@@ -224,6 +215,21 @@ func (s *server) run(ctx context.Context) error {
 	return err
 }
 
+// args are the server's own: this build's, or stow's — the settings file the setup writes, and the helpers.
+func (s *server) args() []string {
+	if app.Server != nil {
+		return app.Server(s.bin)
+	}
+	args := []string{"-config", s.config}
+	if helper := filepath.Join(s.bin, program("stow-coupons")); exists(helper) {
+		args = append(args, "-coupon-helper", helper)
+	}
+	if helper := filepath.Join(s.bin, program("stow-faces")); exists(helper) && facesRunHere() {
+		args = append(args, "-face-helper", helper)
+	}
+	return args
+}
+
 // wait returns once the server has ended, after quitting.
 func (s *server) wait() {
 	s.mu.Lock()
@@ -239,7 +245,7 @@ func (s *server) wait() {
 
 // ── the port ────────────────────────────────────────────────────────────────────────────────────────────
 
-func local() string { return fmt.Sprintf("http://localhost:%d", port) }
+func local() string { return fmt.Sprintf("http://localhost:%d", app.Port) }
 
 // ours says whether a stow server answers on the port already.
 func ours() bool {
@@ -253,7 +259,7 @@ func ours() bool {
 }
 
 func free() bool {
-	l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	l, err := net.Listen("tcp", fmt.Sprintf(":%d", app.Port))
 	if err != nil {
 		return false
 	}
@@ -280,7 +286,7 @@ func address() string {
 		return local()
 	}
 	defer conn.Close()
-	return fmt.Sprintf("http://%s:%d", conn.LocalAddr().(*net.UDPAddr).IP, port)
+	return fmt.Sprintf("http://%s:%d", conn.LocalAddr().(*net.UDPAddr).IP, app.Port)
 }
 
 // ── the menu bar ────────────────────────────────────────────────────────────────────────────────────────
@@ -292,8 +298,8 @@ func menu(ctx context.Context, srv *server, stop func()) {
 	listenReopen()
 	go showInTray()
 	systray.SetTemplateIcon(menubarIcon, trayIcon())
-	systray.SetTooltip("tidoly stow")
-	open := systray.AddMenuItem("열기", "tidoly stow 창을 엽니다")
+	systray.SetTooltip(app.Name)
+	open := systray.AddMenuItem("열기", app.Name+" 창을 엽니다")
 	browser := systray.AddMenuItem("브라우저에서 열기", "기본 브라우저에서 엽니다")
 	switchItem = systray.AddMenuItem("연결할 PC 바꾸기", "사진을 볼 PC 를 다시 고르거나, 이 PC 에 사진을 보관하도록 바꿉니다")
 	if !viewing() {
@@ -304,7 +310,7 @@ func menu(ctx context.Context, srv *server, stop func()) {
 		reset.Hide() // the photos, and their owner, are on the other PC
 	}
 	systray.AddSeparator()
-	quit := systray.AddMenuItem("끝내기", "tidoly stow 를 끕니다 — 폰의 백업도 멈춥니다")
+	quit := systray.AddMenuItem("끝내기", app.QuitHint)
 	go func() {
 		for {
 			select {
@@ -314,7 +320,7 @@ func menu(ctx context.Context, srv *server, stop func()) {
 				openBrowser()
 			case <-switchItem.ClickedCh:
 				if !free() {
-					alert(fmt.Sprintf("다른 프로그램이 포트 %d 을 쓰고 있어 설치 화면을 열 수 없습니다.", port))
+					alert(fmt.Sprintf("다른 프로그램이 포트 %d 을 쓰고 있어 설치 화면을 열 수 없습니다.", app.Port))
 					continue
 				}
 				if err := (install.Config{}).Save(srv.config); err != nil {
@@ -329,7 +335,7 @@ func menu(ctx context.Context, srv *server, stop func()) {
 				link, err := srv.ownerReset()
 				if err != nil {
 					log.Printf("owner reset: %v", err)
-					alert("링크를 만들지 못했습니다. 사진 서버가 이 PC 에서 돌고 있는지 확인해 주세요.")
+					alert("링크를 만들지 못했습니다. " + app.Name + " 서버가 이 PC 에서 돌고 있는지 확인해 주세요.")
 					continue
 				}
 				openURL(link)

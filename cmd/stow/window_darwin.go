@@ -21,7 +21,7 @@ func showWindow(url string) {
 	C.windowMenu()
 	w := webview.New(false)
 	defer w.Destroy()
-	w.SetTitle("tidoly stow")
+	w.SetTitle(app.Name)
 	w.SetSize(1200, 860, webview.HintNone)
 	C.fileDialogs(w.Window())
 	w.Bind("stowOpen", openOutside)          // links that leave the server: the browser, not this window
@@ -29,7 +29,7 @@ func showWindow(url string) {
 	if answers(url) {
 		w.Navigate(url)
 	} else { // the server is still coming up: say so, then go
-		w.SetHtml(loading)
+		w.SetHtml(loadingPage())
 		go whenAnswers(url, func() { w.Dispatch(func() { w.Navigate(url) }) })
 	}
 	w.Run()
