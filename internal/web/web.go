@@ -102,6 +102,8 @@ type Web struct {
 	// the routes those pages answer on
 	Edition string
 	Spaces  []Space
+	// Notice is a line a build puts at the top of the admin page, as it stands now ("" for none)
+	Notice func() string
 	// MeMenu are lines a build adds to the account menu, above 도움말: what each person sets up once
 	MeMenu []MenuItem
 	// Alone: the build has no photos (#47) — its first space is all there is: no switch, no photo pages, and
@@ -1145,6 +1147,9 @@ func (w *Web) adminPage(rw http.ResponseWriter, r *http.Request, user store.User
 	data := w.frame(ctx, user, "관리", "admin")
 	data["Places"], data["Folders"], data["Users"], data["Problem"] = places, folders, accounts, problem
 	data["Outside"], data["VPN"] = w.Outside(ctx), w.vpnState(ctx)
+	if w.Notice != nil {
+		data["Notice"] = w.Notice()
+	}
 	if arrivals, err := w.Arrivals(ctx); err == nil {
 		var names []string
 		for _, u := range arrivals {
