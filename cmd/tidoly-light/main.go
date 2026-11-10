@@ -532,6 +532,8 @@ func newAloneServer(acc *account.Accounts) *aloneServer {
 			http.NotFound(w, r)
 		}
 	})
+	// the app (cmd/stow) opens its window once this answers, as the photo server's does
+	a.mux.HandleFunc("GET /api/server/ping", func(rw http.ResponseWriter, r *http.Request) { rw.Write([]byte(`{"res":"pong"}`)) })
 	a.mux.HandleFunc("/api/", http.NotFound)
 	return a
 }
