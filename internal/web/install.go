@@ -34,12 +34,42 @@ type Install struct {
 	Parts   []install.Part                                 // what is fetched before starting
 	Done    func()                                         // the settings are written
 	Find    func(context.Context) ([]nearby.Server, error) // the servers in the house; nil: look on the network
+	// Alone: a build of another program on the same ground (#47) — keeping is all this PC does here, no
+	// "look at another PC's" first; Words, what its setup says in place of the photos'.
+	Alone bool
+	Words InstallWords
 
 	mu       sync.Mutex
 	ended    sync.Once
 	chosen   string
 	progress install.Progress
 	fetching bool
+}
+
+// InstallWords are what a setup says of what it keeps: the photos', unless a build gives its own.
+type InstallWords struct {
+	Steps   []string // the whole setup's steps, as the pages number them
+	Place   string   // the folder step's heading: "사진을 둘 곳"
+	Inside  string   // the line under it: what goes in the folder
+	Opening string   // the last page's line, while the server comes up
+	Edition string   // beside the name in the heading, as the pages have it: "Plus"
+}
+
+func (in *Install) words() InstallWords {
+	w := in.Words
+	if len(w.Steps) == 0 {
+		w.Steps = installSteps
+	}
+	if w.Place == "" {
+		w.Place = "사진을 둘 곳"
+	}
+	if w.Inside == "" {
+		w.Inside = "고른 폴더 안에 원본(originals)과 tidoly stow 의 기록(.stow)을 만듭니다. 전에 쓰던 폴더를 고르면 계정 · 앨범 · 설정이 그대로 돌아옵니다."
+	}
+	if w.Opening == "" {
+		w.Opening = "사진 서버를 여는 중입니다…"
+	}
+	return w
 }
 
 // installSteps are the steps of the whole setup, as the pages number them.
@@ -96,8 +126,9 @@ func (in *Install) Handler() http.Handler {
 
 func (in *Install) render(rw http.ResponseWriter, name string, data map[string]any) {
 	data["Title"] = "설치"
+	data["Words"] = in.words()
 	if n := data["Step"].(int); n > 0 { // the way this PC is used comes before the numbered steps
-		data["Steps"] = stepsAt(n)
+		data["Steps"] = stepsOf(in.words().Steps, n)
 	}
 	if err := pages.ExecuteTemplate(rw, name, data); err != nil {
 		log.Printf("install: %s: %v", name, err)
@@ -106,6 +137,10 @@ func (in *Install) render(rw http.ResponseWriter, name string, data map[string]a
 
 // wayPage asks how this PC is used: keeping the photos, or looking at another PC's.
 func (in *Install) wayPage(rw http.ResponseWriter, r *http.Request) {
+	if in.Alone { // a build of its own keeps here, or is not set up here at all
+		http.Redirect(rw, r, "/install/folder", http.StatusSeeOther)
+		return
+	}
 	in.render(rw, "install-way", map[string]any{"Step": 0})
 }
 

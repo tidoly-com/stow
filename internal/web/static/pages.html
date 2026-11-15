@@ -252,22 +252,22 @@ addEventListener("load", () => {
 </div></body></html>{{end}}
 
 {{define "install"}}{{template "head" .}}<div class="setup">
-<h1>{{template "name"}}</h1>{{template "steps" .Steps}}
-<h2>사진을 둘 곳</h2>
-<p class="dim">고른 폴더 안에 원본(originals)과 tidoly stow 의 기록(.stow)을 만듭니다. 전에 쓰던 폴더를 고르면 계정 · 앨범 · 설정이 그대로 돌아옵니다.</p>
+<h1>{{template "name"}}{{with .Words.Edition}} <span class="edition">{{.}}</span>{{end}}</h1>{{template "steps" .Steps}}
+<h2>{{.Words.Place}}</h2>
+<p class="dim">{{.Words.Inside}}</p>
 {{with .Problem}}<div class="notice warn">{{template "i" "warn"}}<div>{{.}}</div></div>{{end}}
 {{with .Look}}<nav class="trail"><a href="/install/folder?at=">이 장비</a>{{range .Crumbs}} › <a href="/install/folder?at={{.Path}}">{{.Name}}</a>{{end}}</nav>
-{{if .At}}<form method="post" action="/install/folder" class="choice"><input type="hidden" name="path" value="{{.At}}"><div><b>{{.At}}</b><span class="dim">{{if $.Earlier}}전에 쓰던 tidoly stow 폴더입니다 — 이어서 씁니다{{else}}{{with .Free}}{{.}} 남음{{end}}{{end}}</span>{{if not $.Earlier}}<input name="name" placeholder="새 폴더 이름 (비우면 이 폴더 그대로)" maxlength="100" autocomplete="off" aria-label="새 폴더 이름">{{end}}</div><button class="button">이 폴더에 두기</button></form>{{end}}
+{{if .At}}<form method="post" action="/install/folder" class="choice"><input type="hidden" name="path" value="{{.At}}"><div><b>{{.At}}</b><span class="dim">{{if $.Earlier}}전에 쓰던 폴더입니다 — 이어서 씁니다{{else}}{{with .Free}}{{.}} 남음{{end}}{{end}}</span>{{if not $.Earlier}}<input name="name" placeholder="새 폴더 이름 (비우면 이 폴더 그대로)" maxlength="100" autocomplete="off" aria-label="새 폴더 이름">{{end}}</div><button class="button">이 폴더에 두기</button></form>{{end}}
 <ul class="dirs">{{if .Up}}<li><a href="/install/folder?at={{.Up}}">‹ 위로</a></li>{{end}}{{range .Dirs}}<li><a href="/install/folder?at={{.Path}}">{{template "i" "folder"}}<span>{{.Name}}</span></a></li>{{else}}<li class="dim">안에 폴더가 없습니다</li>{{end}}</ul>
 <p><a href="/install/folder">← 추천 위치로</a></p>
-{{else}}<form method="post" action="/install/folder" class="choice"><input type="hidden" name="path" value="{{.Suggest}}"><div><b>{{.Suggest}}</b><span class="dim">{{if .Again}}전에 쓰던 tidoly stow 폴더입니다 — 이어서 씁니다{{else}}추천 — 없으면 만듭니다{{end}}</span></div><button class="button">여기에 두기</button></form>
+{{else}}<form method="post" action="/install/folder" class="choice"><input type="hidden" name="path" value="{{.Suggest}}"><div><b>{{.Suggest}}</b><span class="dim">{{if .Again}}전에 쓰던 폴더입니다 — 이어서 씁니다{{else}}추천 — 없으면 만듭니다{{end}}</span></div><button class="button">여기에 두기</button></form>
 <p><a href="/install/folder?at=">다른 폴더 고르기 — 외장 디스크 · 전에 쓰던 폴더</a></p>{{end}}
 </div></body></html>{{end}}
 
 {{define "install-prepare"}}{{template "head" .}}<div class="setup">
-<h1>{{template "name"}}</h1>{{template "steps" .Steps}}
+<h1>{{template "name"}}{{with .Words.Edition}} <span class="edition">{{.}}</span>{{end}}</h1>{{template "steps" .Steps}}
 <h2>준비</h2>
-<p class="dim">사진을 둘 곳: <b>{{.Chosen}}</b>{{if .Earlier}} — 전에 쓰던 tidoly stow 폴더라 이어서 씁니다{{end}}</p>
+<p class="dim">{{.Words.Place}}: <b>{{.Chosen}}</b>{{if .Earlier}} — 전에 쓰던 폴더라 이어서 씁니다{{end}}</p>
 <div class="parts" data-nothing="{{.Nothing}}">{{if .Nothing}}<p class="dim">받을 것이 없습니다.</p>{{end}}</div>
 <div class="notice warn" hidden>{{template "i" "warn"}}<div><b>받지 못했습니다.</b><span class="why"></span><form method="post" action="/install/prepare"><button class="button quiet">다시 받기</button></form></div></div>
 <form method="post" action="/install/finish" class="next"><button class="button" disabled>다음</button></form>
@@ -291,8 +291,8 @@ addEventListener("load", () => {
 </div></body></html>{{end}}
 
 {{define "install-starting"}}{{template "head" .}}<div class="setup">
-<h1>{{template "name"}}</h1>{{template "steps" .Steps}}
-<p class="dim">사진 서버를 여는 중입니다…</p>
+<h1>{{template "name"}}{{with .Words.Edition}} <span class="edition">{{.}}</span>{{end}}</h1>{{template "steps" .Steps}}
+<p class="dim">{{.Words.Opening}}</p>
 <script>
 (() => {
   const wait = () => fetch("/install/state").then((r) => r.status === 404 ? location.replace("/") : setTimeout(wait, 500), () => setTimeout(wait, 500));
@@ -523,6 +523,7 @@ addEventListener("load", () => {
 {{else if .Newer}}<div class="notice">{{template "i" "info"}}<div><b>새 버전 {{.Newer}} 이 있습니다</b> (지금 {{.Version}}) · <a href="{{source}}/releases/tag/{{.Newer}}" target="_blank" rel="noopener">바뀐 것 보기</a>. {{if not .ByButton}}이 PC 에서 설치 스크립트를 다시 실행하면 됩니다: <code>curl -fsSL https://raw.githubusercontent.com/tidoly-com/stow/main/scripts/stow-linux.sh | sudo sh</code>{{if eq system "linux"}} — 한 번 실행하면 그다음부터는 여기의 업데이트 단추로 됩니다.{{end}}{{else if .Away}}업데이트는 집 안에서 합니다.{{else}}<form method="post" action="/admin/update"><button class="button">업데이트</button></form>업데이트하는 동안 tidoly stow 가 잠깐 꺼졌다가 다시 열립니다.{{end}}</div></div>{{end}}
 {{with .Left}}<div class="notice">{{template "i" "info"}}<div><b>사진을 정리하는 중입니다 — 남은 작업 {{.}}개</b>{{with $.Now}} · 지금 {{.}}{{end}} · <a href="/status#jobs">진행 보기</a></div></div>{{end}}
 {{with .Notice}}<div class="notice">{{template "i" "info"}}<div><b>{{.}}</b></div></div>{{end}}
+{{with .BackupLast}}{{if .Problem}}<div class="notice warn">{{template "i" "warn"}}<div><b>백업하지 못했습니다</b> ({{.When}}) — 백업할 디스크가 연결되어 있는지, 자리가 남아 있는지 확인해 주세요. 아래 백업에서 다시 할 수 있습니다.</div></div>{{end}}{{end}}
 {{with .Arrivals}}<div class="notice">{{template "i" "info"}}<div><b>tidoly 로 처음 들어온 사람이 있습니다: {{.}}</b>모르는 사람이면 아래 사용자에서 그 사람의 tidoly 로그인을 막고, tidoly 에서도 빼 주세요. <form method="post" action="/admin/tidoly/seen"><button class="button quiet">확인했습니다</button></form></div></div>{{end}}
 {{with .Moved}}<div class="notice">{{template "i" "check"}}<div><b>이제 새 사진은 {{.}} 에 들어갑니다.</b>전에 올라온 사진은 원래 위치에 그대로 있고, 그대로 보입니다. 원래 위치로 돌리려면 아래 저장 위치에서 고르세요.</div></div>{{end}}
 <h2 class="with-act">저장 위치{{if not (or .Away .Alone)}} <button type="button" class="icon" data-browse aria-label="위치 더하기" title="위치 더하기">{{template "i" "disk-plus"}}</button>{{end}}</h2>
@@ -531,6 +532,11 @@ addEventListener("load", () => {
 {{range .Places}}<label class="row{{if .Current}} on{{end}}{{if .Missing}} off{{end}}"><input type="radio" name="location" value="{{.ID}}"{{if .Current}} checked{{end}}{{if .Missing}} disabled{{end}}><span class="ico">{{template "i" "disk"}}</span><span class="name"><b>{{.Name}}</b>{{if .Current}} <span class="tag">{{if $.Alone}}새 문서 저장 위치{{else}}업로드 사진 저장 위치{{end}}</span>{{end}}{{if .Missing}} <span class="tag warn">연결 안 됨</span>{{end}}<span title="{{.Path}}">{{.Path}}</span></span>{{if not $.Alone}}<span class="count">사진 · 영상 {{.Photos}}개<br><span class="dim">{{.Size}}</span>{{if .Mine}} · <a href="/?show=mine&amp;at={{or .ID "home"}}">내 사진 보기</a>{{end}}</span>{{end}}<span class="use">{{if .Missing}}디스크를 연결하면 다시 보입니다{{else if .Total}}{{.Total}} 중 {{.Free}} 남음<progress max="{{.Max}}" value="{{.Value}}"></progress>{{end}}</span></label>
 {{end}}</form>
 {{if .Away}}<p class="dim">{{.AwayFolders}}</p>{{end}}
+{{if .BackupOn}}<h2 class="with-act" id="backup">백업{{if not .Away}} <button type="button" class="icon" data-browse="backup" aria-label="백업할 곳 고르기" title="백업할 곳 고르기">{{template "i" "disk-plus"}}</button>{{end}}</h2>
+<p class="dim">고른 곳(다른 디스크 · 외장 디스크 · NAS)에 하루 한 번 데이터를 한 벌로 복사합니다. 고르지 않으면 백업하지 않습니다. 다시 설치할 때 저장 위치로 그 폴더를 고르면 그대로 이어집니다.</p>
+{{with .BackupTo}}<div class="rows"><div class="row{{if $.BackupLast}}{{if $.BackupLast.Problem}} off{{else}} on{{end}}{{end}}"><span class="ico">{{template "i" "disk"}}</span><span class="name"><b>{{.}}</b><span>{{if $.BackupRunning}}백업하는 중…{{else if $.BackupLast}}{{if $.BackupLast.Problem}}마지막 백업 실패 · {{$.BackupLast.When}} — {{$.BackupLast.Problem}}{{else}}마지막 백업 {{$.BackupLast.When}} · {{$.BackupLast.Size}} · 바뀐 파일 {{$.BackupLast.Copied}}개{{end}}{{else}}아직 백업하지 않았습니다 — 곧 시작합니다{{end}}</span></span>
+<span class="acts"><form method="post" action="/admin/backup/now"><button class="button quiet"{{if $.BackupRunning}} disabled{{end}}>지금 백업</button></form><form method="post" action="/admin/backup"><input type="hidden" name="off" value="1"><button class="button quiet">끄기</button></form></span></div></div>
+{{else}}<p class="dim">백업할 곳을 고르지 않았습니다.</p>{{end}}{{end}}
 {{if not .Alone}}<h2 class="with-act">기존 사진 폴더{{if not .Away}} <button type="button" class="icon" data-browse="import" aria-label="폴더 등록" title="폴더 등록">{{template "i" "folder-plus"}}</button>{{end}}</h2>
 <p class="dim">업로드 없이 이 장비의 사진을 인덱싱하여 봅니다. 외장USB등을 등록해놓고 연결하면 유용합니다.</p>
 {{if .Folders}}<div class="rows" id="folders">
@@ -567,9 +573,9 @@ addEventListener("load", () => {
 <div class="crumbs"><button data-at="">이 장비</button>{{range .Crumbs}}›<button data-at="{{.Path}}">{{.Name}}</button>{{end}}{{with .Free}}<span class="free">{{.}} 남음</span>{{end}}</div>
 <div class="list">{{range .Dirs}}<button data-at="{{.Path}}">{{template "i" "folder"}}<span>{{.Name}}</span>{{template "i" "next"}}</button>{{end}}
 {{if and .At (not .Dirs)}}<p class="empty">이 안에는 폴더가 없습니다.</p>{{end}}
-{{if .NoVolume}}<p class="empty">더할 수 있는 다른 디스크가 없습니다. 외장 디스크 등을 연결한 뒤 다시 눌러 주세요.</p>{{end}}</div>
+{{if .NoVolume}}<p class="empty">{{if .Backup}}데이터와 다른 디스크가 없습니다 — 백업은 다른 디스크(외장 디스크 · NAS)에 둡니다. 연결한 뒤 다시 눌러 주세요.{{else}}더할 수 있는 다른 디스크가 없습니다. 외장 디스크 등을 연결한 뒤 다시 눌러 주세요.{{end}}</p>{{end}}</div>
 {{if .Import}}<form method="post" action="/admin/import">{{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}{{if .At}}<div class="to">읽을 폴더: <b>{{.At}}</b> — 안쪽 폴더까지 읽습니다</div>{{if .System}}<p class="mark">※ 시스템 · 프로그램 폴더나 그 위(디스크 맨 위 · 홈 폴더)는 등록할 수 없습니다 — 브라우저 캐시 · 아이콘까지 들어옵니다. 사진이 든 폴더로 들어가 주세요.</p>{{end}}<input type="hidden" name="path" value="{{.At}}"><select name="user" aria-label="누구의 사진으로">{{range .Users}}<option value="{{.ID}}"{{if eq .ID $.Me}} selected{{end}}>{{if .Name}}{{.Name}}{{else}}{{.Email}}{{end}} 의 사진으로</option>{{end}}</select>{{else}}<div class="to">사진이 들어 있는 폴더를 골라 들어가세요.</div>{{end}}
-{{else}}<form method="post" action="/admin/locations">{{if .At}}<div class="to" data-at="{{.At}}" data-sep="{{.Sep}}">더할 위치: <b>{{.At}}</b></div><input type="hidden" name="path" value="{{.At}}">{{if .Used}}<p class="mark">※ 사진을 이미 두는 디스크입니다. 다른 디스크의 폴더를 골라 주세요.</p>{{else}}<input name="name" placeholder="새 폴더 이름 (비우면 이 폴더 그대로)" maxlength="100" autocomplete="off">{{end}}{{else if not .NoVolume}}<div class="to">디스크나 폴더를 골라 들어가세요.</div>{{end}}{{end}}
+{{else}}<form method="post" action="{{if .Backup}}/admin/backup{{else}}/admin/locations{{end}}">{{if .At}}<div class="to" data-at="{{.At}}" data-sep="{{.Sep}}">{{if .Backup}}백업할 곳{{else}}더할 위치{{end}}: <b>{{.At}}</b></div><input type="hidden" name="path" value="{{.At}}">{{if .Used}}<p class="mark">※ {{if .Backup}}데이터와 같은 디스크입니다 — 디스크가 고장 나면 같이 잃습니다.{{else}}사진을 이미 두는 디스크입니다.{{end}} 다른 디스크의 폴더를 골라 주세요.</p>{{else}}<input name="name" placeholder="새 폴더 이름 (비우면 이 폴더 그대로)" maxlength="100" autocomplete="off">{{end}}{{else if not .NoVolume}}<div class="to">디스크나 폴더를 골라 들어가세요.</div>{{end}}{{end}}
 <button type="button" class="button quiet" data-act="cancel">취소</button><button class="button"{{if or (not .At) .Used .System}} disabled{{end}}>이 폴더로</button></form>{{end}}
 
 {{define "photo"}}<div class="bar"><button class="icon" data-act="close" aria-label="닫기">{{template "i" "back"}}</button><span class="grow"></span>

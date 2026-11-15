@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/tidoly-com/stow/internal/account"
 	"github.com/tidoly-com/stow/internal/certs"
+	"github.com/tidoly-com/stow/internal/backup"
 	"github.com/tidoly-com/stow/internal/disk"
 	"github.com/tidoly-com/stow/internal/install"
 	"github.com/tidoly-com/stow/internal/library"
@@ -222,6 +224,18 @@ func main() {
 	if !alone {
 		photos.attach(ctx, pages)
 	}
+	// the backup, to a place the customer chose — none until one is (stow issue #7)
+	if rel, err := filepath.Rel(*dataDir, hidden); err == nil && !strings.HasPrefix(rel, "..") {
+		// made again by themselves: the small pictures, downloaded models and helpers, what is half done; a
+		// build's own (backupSkip), inside the hidden folder too
+		var skip []string
+		for _, name := range append([]string{"derived", "models", "helpers", "tmp"}, backupSkip...) {
+			skip = append(skip, path.Join(filepath.ToSlash(rel), name))
+		}
+		backups := &backup.Runner{Data: *dataDir, Hidden: filepath.ToSlash(rel), Skip: append(skip, "*.log", "*.stow-backup-part"), Get: st.Setting, Set: st.SetSetting}
+		pages.Backup = backups
+		go backups.Keep(ctx)
+	}
 	for _, add := range extensions {
 		if err := add(pages, *dataDir, hidden); err != nil {
 			log.Fatalf("extension: %v", err)
@@ -348,6 +362,14 @@ func findFFmpeg(given string) string {
 	return ""
 }
 
+// backupSkip are what a build of another program (#47) makes again by itself, in the hidden folder: left
+// out of the backup (stow issue #7).
+var backupSkip []string
+
+// setupFor is what a build of another program (#47) changes in the setup: what it says, where it offers to
+// keep. nil: the photos'.
+var setupFor func(*web.Install)
+
 // runSetup serves the first steps of the setup until the folder for the photos is chosen; then it ends,
 // for whatever keeps this program running to start it again as the photo server.
 func runSetup(configFile, listen string) {
@@ -355,7 +377,10 @@ func runSetup(configFile, listen string) {
 	defer stop()
 	stopWithParent(stop)
 	done := make(chan struct{})
-	setup := &web.Install{Config: configFile, Suggest: suggestFolder(), Parts: parts(), Done: func() { close(done) }}
+	setup := &web.Install{Config: configFile, Suggest: suggestFolder(), Parts: parts(), Done: func() { close(done) }, Alone: alone}
+	if setupFor != nil { // a build of its own: its words, where it offers to keep
+		setupFor(setup)
+	}
 	srv := &http.Server{Addr: listen, Handler: setup.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		select {
