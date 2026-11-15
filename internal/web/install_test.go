@@ -46,7 +46,7 @@ func TestInstallWritesTheChosenFolder(t *testing.T) {
 	}
 	earlier := filepath.Join(dir, "old")
 	os.MkdirAll(filepath.Join(earlier, ".stow"), 0o755)
-	if _, page := get("/install/folder?at=" + url.QueryEscape(earlier)); !strings.Contains(page, "전에 쓰던 tidoly stow 폴더") {
+	if _, page := get("/install/folder?at=" + url.QueryEscape(earlier)); !strings.Contains(page, "전에 쓰던 폴더") {
 		t.Errorf("an earlier install is not told apart: %s", page)
 	}
 	res, err := client.PostForm(srv.URL+"/install/folder", url.Values{"path": {in.Suggest}})
@@ -253,5 +253,33 @@ tmpfs /run tmpfs rw 0 0
 	got := strings.Join(diskMounts(mounts), " | ")
 	if want := "/data | /run/media/me/My Disk | /mnt/backup"; got != want {
 		t.Errorf("disks: %q, want %q", got, want)
+	}
+}
+
+// A build of its own (#47): straight to the folder, in its own words and steps.
+func TestInstallAloneSpeaksOfWhatItKeeps(t *testing.T) {
+	dir := t.TempDir()
+	in := &Install{Config: filepath.Join(dir, "config.json"), Suggest: filepath.Join(dir, "Documents", "plus"), Alone: true,
+		Words: InstallWords{Steps: []string{"저장 위치", "준비", "첫 계정"}, Place: "문서를 둘 곳", Inside: "고른 폴더 안에 문서(docs)를 둡니다.", Opening: "문서 서버를 여는 중입니다…"}}
+	srv := httptest.NewServer(in.Handler())
+	defer srv.Close()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Get(srv.URL + "/install")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/install/folder" {
+		t.Fatalf("the way page: %d → %q, want the folder", res.StatusCode, res.Header.Get("Location"))
+	}
+	res, err = client.Get(srv.URL + "/install/folder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	page := string(b)
+	if !strings.Contains(page, "문서를 둘 곳") || !strings.Contains(page, "문서(docs)") || strings.Contains(page, "사진") {
+		t.Fatalf("the folder page speaks of the photos:\n%s", page)
 	}
 }

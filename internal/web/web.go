@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/skip2/go-qrcode"
+	"github.com/tidoly-com/stow/internal/backup"
 	"github.com/tidoly-com/stow/internal/disk"
 	"github.com/tidoly-com/stow/internal/install"
 	"github.com/tidoly-com/stow/internal/lan"
@@ -54,6 +55,7 @@ type Web struct {
 	Version   string          // this build, as the build scripts stamped it
 	VPN       *vpn.Manager    // WireGuard from anywhere, off until the owner switches it on; nil: none here
 	Update    *update.Checker // newer releases; nil: none looked for
+	Backup    *backup.Runner  // the backup to a place the customer chose (stow issue #7); nil: none here
 
 	linksMu sync.Mutex
 	links   map[string]time.Time // links that start connecting to tidoly in the browser, until when each is good
@@ -361,6 +363,8 @@ func (w *Web) Handler(loginStart, logout http.HandlerFunc) http.Handler {
 	m.HandleFunc("GET /admin", w.page(w.admin))
 	m.HandleFunc("GET /admin/folders", w.page(w.adminFolders))
 	m.HandleFunc("POST /admin/locations", w.page(w.adminAddLocation))
+	m.HandleFunc("POST /admin/backup", w.page(w.adminBackup))
+	m.HandleFunc("POST /admin/backup/now", w.page(w.adminBackupNow))
 	m.HandleFunc("POST /admin/location", w.page(w.adminSetLocation))
 	m.HandleFunc("GET /admin/tidoly/connect", w.startConnect)
 	m.HandleFunc("GET /admin/tidoly/back", w.finishConnect)
@@ -1176,6 +1180,12 @@ func (w *Web) adminPage(rw http.ResponseWriter, r *http.Request, user store.User
 		}
 	}
 	data["CanChoose"] = usable > 1 && !w.Alone // with one place for photos there is nothing to choose per person
+	if w.Backup != nil {
+		data["BackupOn"], data["BackupTo"], data["BackupRunning"] = true, w.Backup.Place(ctx), w.Backup.Running()
+		if last := w.Backup.Last(ctx); last != nil {
+			data["BackupLast"] = backupLine{When: last.At.Local().Format("1월 2일 15:04"), Size: bytesText(last.Bytes), Copied: last.Copied, Problem: last.Problem}
+		}
+	}
 	rw.WriteHeader(status)
 	w.render(rw, "admin", data)
 }
@@ -1394,8 +1404,11 @@ func (w *Web) adminFolders(rw http.ResponseWriter, r *http.Request, user store.U
 		data["Import"] = true
 		data["Users"], _ = w.Store.Users(r.Context())
 		data["System"] = look.At != "" && library.SystemFolder(look.At) // AddFolder refuses it: say so before
-	} else { // choosing a place for photos: only the other disks give room (AddLocation refuses the rest)
+	} else { // choosing a place for photos — or for the backup: only the other disks (AddLocation and the backup refuse the rest)
 		places := w.photoPlaces(r.Context())
+		if r.URL.Query().Get("for") == "backup" {
+			data["Backup"], places = true, []string{w.Dir}
+		}
 		used := func(dir string) bool {
 			for _, p := range places {
 				if same, err := disk.Same(dir, p); err == nil && same {
