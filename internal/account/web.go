@@ -67,6 +67,8 @@ func (a *Accounts) FinishWebLogin(w http.ResponseWriter, r *http.Request) bool {
 			why = "account"
 		case errors.Is(err, ErrBlocked):
 			why = "blocked"
+		case errors.As(err, new(store.NoSeat)):
+			why = "seats"
 		}
 		http.Redirect(w, r, "/login?refused="+why, http.StatusSeeOther)
 		return true

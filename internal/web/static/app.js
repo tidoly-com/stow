@@ -57,6 +57,16 @@
     newUser.reset();
     newUser.hidden = true;
   }));
+  // Admin: 계정 지우기 opens, under the row, what becomes of what the person holds.
+  document.querySelectorAll('[data-act="remove-user"]').forEach((b) => b.addEventListener("click", () => {
+    const drop = b.closest(".row").nextElementSibling;
+    if (drop && drop.matches("form.drop")) drop.hidden = false;
+  }));
+  document.querySelectorAll('[data-act="cancel-remove"]').forEach((b) => b.addEventListener("click", () => {
+    const drop = b.closest("form.drop");
+    drop.reset();
+    drop.hidden = true;
+  }));
 
   // A folded group has no width to lay its photos out in until it is opened.
   document.querySelectorAll("details").forEach((d) => d.addEventListener("toggle", () => d.querySelectorAll(".flow").forEach(lay)));
