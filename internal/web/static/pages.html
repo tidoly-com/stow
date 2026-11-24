@@ -106,7 +106,7 @@
 
 {{define "login"}}{{template "head" .}}<div class="login">
 <h1>{{template "name"}}</h1>
-{{with .Refused}}<div class="notice warn">{{template "i" "warn"}}<div>{{if eq . "account"}}이 구글 계정으로 된 계정이 이 서버에 없습니다. 서버 주인에게 더해 달라고 해 주세요.{{else if eq . "blocked"}}서버 주인이 이 계정의 tidoly 로그인을 막아 두었습니다.{{else}}로그인하지 못했습니다. 다시 해 주세요.{{end}}</div></div>{{end}}
+{{with .Refused}}<div class="notice warn">{{template "i" "warn"}}<div>{{if eq . "account"}}이 구글 계정으로 된 계정이 이 서버에 없습니다. 서버 주인에게 더해 달라고 해 주세요.{{else if eq . "blocked"}}서버 주인이 이 계정의 tidoly 로그인을 막아 두었습니다.{{else if eq . "seats"}}이 서버의 좌석이 모두 찼습니다. 서버 주인에게 문의해 주세요.{{else}}로그인하지 못했습니다. 다시 해 주세요.{{end}}</div></div>{{end}}
 {{with .Problem}}<div class="notice warn">{{template "i" "warn"}}<div>{{.}}</div></div>{{end}}
 {{if .Away}}{{if .Tidoly}}<p class="dim">이 서버의 사진을 보려면 tidoly(구글 계정)로 로그인합니다.</p>
 <p><a class="button" href="/auth/start">tidoly 로 로그인</a></p>
@@ -523,6 +523,7 @@ addEventListener("load", () => {
 {{else if .Newer}}<div class="notice">{{template "i" "info"}}<div><b>새 버전 {{.Newer}} 이 있습니다</b> (지금 {{.Version}}) · <a href="{{source}}/releases/tag/{{.Newer}}" target="_blank" rel="noopener">바뀐 것 보기</a>. {{if not .ByButton}}이 PC 에서 설치 스크립트를 다시 실행하면 됩니다: <code>curl -fsSL https://raw.githubusercontent.com/tidoly-com/stow/main/scripts/stow-linux.sh | sudo sh</code>{{if eq system "linux"}} — 한 번 실행하면 그다음부터는 여기의 업데이트 단추로 됩니다.{{end}}{{else if .Away}}업데이트는 집 안에서 합니다.{{else}}<form method="post" action="/admin/update"><button class="button">업데이트</button></form>업데이트하는 동안 tidoly stow 가 잠깐 꺼졌다가 다시 열립니다.{{end}}</div></div>{{end}}
 {{with .Left}}<div class="notice">{{template "i" "info"}}<div><b>사진을 정리하는 중입니다 — 남은 작업 {{.}}개</b>{{with $.Now}} · 지금 {{.}}{{end}} · <a href="/status#jobs">진행 보기</a></div></div>{{end}}
 {{with .Notice}}<div class="notice">{{template "i" "info"}}<div><b>{{.}}</b></div></div>{{end}}
+{{template "admin-top" .}}
 {{with .BackupLast}}{{if .Problem}}<div class="notice warn">{{template "i" "warn"}}<div><b>백업하지 못했습니다</b> ({{.When}}) — 백업할 디스크가 연결되어 있는지, 자리가 남아 있는지 확인해 주세요. 아래 백업에서 다시 할 수 있습니다.</div></div>{{end}}{{end}}
 {{with .Arrivals}}<div class="notice">{{template "i" "info"}}<div><b>tidoly 로 처음 들어온 사람이 있습니다: {{.}}</b>모르는 사람이면 아래 사용자에서 그 사람의 tidoly 로그인을 막고, tidoly 에서도 빼 주세요. <form method="post" action="/admin/tidoly/seen"><button class="button quiet">확인했습니다</button></form></div></div>{{end}}
 {{with .Moved}}<div class="notice">{{template "i" "check"}}<div><b>이제 새 사진은 {{.}} 에 들어갑니다.</b>전에 올라온 사진은 원래 위치에 그대로 있고, 그대로 보입니다. 원래 위치로 돌리려면 아래 저장 위치에서 고르세요.</div></div>{{end}}
@@ -561,11 +562,20 @@ addEventListener("load", () => {
 <span class="acts">{{if $.CanChoose}}<form method="post" action="/admin/location" data-auto><input type="hidden" name="user" value="{{.ID}}"><select name="location" aria-label="{{.Email}} 의 새 사진이 가는 곳" title="이 사람의 새 사진이 가는 곳"><option value="default">사진이 가는 곳: 기본</option>{{range $.Places}}{{if not .Missing}}<option value="{{or .ID "home"}}"{{if eq $u.Location (or .ID "home")}} selected{{end}}>{{.Path}}</option>{{end}}{{end}}</select></form>{{end}}
 <button type="button" class="button quiet" data-copy="{{.Invite}}" title="이 사람에게 보낼 안내 — {{if $.Alone}}주소 · 로그인 주소{{else}}Immich 설치 · 서버 주소 · 로그인 주소{{end}}">{{template "i" "share"}}<span>안내 복사</span></button>
 {{if and $.Outside.Host (ne .Tone -1)}}<form method="post" action="/admin/users/block"><input type="hidden" name="user" value="{{.ID}}">{{if .Blocked}}<button class="button quiet">tidoly 로그인 풀기</button>{{else}}<input type="hidden" name="on" value="1"><button class="button quiet danger" data-confirm="이 사람의 tidoly 로그인을 막을까요? 밖에서 열어 둔 연결이 바로 끊깁니다. 집 안에서 비밀번호로는 그대로 들어옵니다.">tidoly 로그인 막기</button>{{end}}</form>{{end}}
-<details class="reset"><summary class="button quiet">비밀번호 새로 정하기</summary><form method="post" action="/admin/users/password"><input type="hidden" name="user" value="{{.ID}}"><input name="password" type="password" placeholder="새 비밀번호 (네 글자 이상)" minlength="4" autocomplete="new-password" required aria-label="{{.Email}} 의 새 비밀번호"> <button class="button quiet">저장</button></form></details></span></div>
+<details class="reset"><summary class="button quiet">비밀번호 새로 정하기</summary><form method="post" action="/admin/users/password"><input type="hidden" name="user" value="{{.ID}}"><input name="password" type="password" placeholder="새 비밀번호 (네 글자 이상)" minlength="4" autocomplete="new-password" required aria-label="{{.Email}} 의 새 비밀번호"> <button class="button quiet">저장</button></form></details>
+{{if and $.CanRemove (not .Admin)}}<button type="button" class="button quiet danger" data-act="remove-user">계정 지우기</button>{{end}}</span></div>
+{{if and $.CanRemove (not .Admin)}}<form class="drop" method="post" action="/admin/users/remove" hidden><input type="hidden" name="user" value="{{.ID}}">
+<p><b>{{.Name}} 의 계정을 지웁니다.</b> 로그인과 좌석이 바로 빠집니다.{{with .Holds}} 이 사람의 자료 — {{.}} — 는:{{else}} 이 사람의 자료는:{{end}}</p>
+<div class="give"><input type="radio" name="to" value="pick" checked aria-label="다른 사람에게 넘기기"><div class="txt"><b>다른 사람에게 넘기기</b> <select name="pick" aria-label="넘겨받을 사람">{{range $.Users}}{{if ne .ID $u.ID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}</select><span class="dim">넘겨받은 사람의 문서 · 허브가 됩니다. 허브의 기록 · 판은 그대로입니다.</span></div></div>
+<div class="give"><input type="radio" name="to" value="trash" aria-label="휴지통으로"><div class="txt"><b>휴지통으로</b><span class="dim">휴지통에 30일 두었다 지웁니다. 그동안 관리자가 되살릴 수 있습니다(되살리면 관리자의 것이 됩니다).</span></div></div>
+<div class="go"><button class="button quiet danger">계정 지우기</button> <button type="button" class="button quiet" data-act="cancel-remove">취소</button></div></form>{{end}}
 {{end}}<form class="row acct new" method="post" action="/admin/users" hidden><i class="av">{{template "i" "person-plus"}}</i><span class="fields"><input name="name" placeholder="이름" maxlength="100" autocomplete="off" required aria-label="이름"><input name="email" type="email" placeholder="로그인 주소 (구글 메일 주소)" autocomplete="off" required aria-label="로그인 주소"><input name="password" type="password" placeholder="비밀번호 (네 글자 이상)" minlength="4" autocomplete="new-password" required aria-label="비밀번호"></span><span class="acts"><button class="button">저장</button> <button type="button" class="button quiet" data-act="cancel-user">취소</button></span></form>
 </div>
+{{if .CanRemove}}<p class="dim">관리자 계정은 지우지 않습니다. 지운 사람은 같은 메일로 다시 만들 수 있습니다(좌석이 있으면) — 넘긴 자료는 돌아가지 않습니다.</p>{{end}}
 {{if .CanChoose}}<p class="dim">사진이 가는 곳을 "기본" 으로 둔 사람은 위의 저장 위치에서 고른 곳을 따릅니다. 고르면 바로 저장됩니다.</p>{{end}}
 </main>{{template "foot" .}}{{end}}
+
+{{define "admin-top"}}{{/* a build puts what governs the rest at the top of the admin page here (Plus: its licence) */}}{{end}}
 
 {{define "admin-extra"}}{{/* a space added beside the photos (Plus) puts its own part of the admin page here */}}{{end}}
 

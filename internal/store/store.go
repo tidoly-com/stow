@@ -332,6 +332,15 @@ func hashToken(token string) []byte {
 
 // ── users and sessions ──────────────────────────────────────────────────────────────────────────────────────
 
+// MayAddUser, when a build sets it, is asked before an account is made for someone new, given how many there
+// are already; an error keeps them out and is what they are told. The first account is always made.
+var MayAddUser func(ctx context.Context, have int) error
+
+// NoSeat is what UpsertUser answers when MayAddUser keeps someone out; Why is what they are told.
+type NoSeat struct{ Why string }
+
+func (e NoSeat) Error() string { return e.Why }
+
 // UpsertUser records what a ticket says about a person. The folder name is chosen once and kept.
 func (s *Store) UpsertUser(ctx context.Context, sub, email, name string, admin bool) (User, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -348,6 +357,17 @@ func (s *Store) UpsertUser(ctx context.Context, sub, email, name string, admin b
 		return User{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		if MayAddUser != nil {
+			var have int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&have); err != nil {
+				return User{}, err
+			}
+			if have > 0 {
+				if err := MayAddUser(ctx, have); err != nil {
+					return User{}, NoSeat{err.Error()}
+				}
+			}
+		}
 		dir, err := freeDir(ctx, tx, email)
 		if err != nil {
 			return User{}, err
@@ -362,6 +382,53 @@ func (s *Store) UpsertUser(ctx context.Context, sub, email, name string, admin b
 		return User{}, err
 	}
 	return u, tx.Commit()
+}
+
+// ErrUserHolds is why an account is not removed: photos are still theirs.
+var ErrUserHolds = errors.New("사진이 있는 계정은 지울 수 없습니다")
+
+// RemoveUser takes an account away: its sessions, and what of the photos' side is theirs without a photo in
+// it (an empty album, a memory, a link). An admin's account and one with photos stay. The folder named after
+// them is left on the disk, and someone coming in again with the same address gets a new account.
+func (s *Store) RemoveUser(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var admin bool
+	if err := tx.QueryRowContext(ctx, `SELECT is_admin FROM users WHERE id = ?`, id).Scan(&admin); err != nil {
+		return err
+	}
+	if admin {
+		return errors.New("관리자 계정은 지울 수 없습니다")
+	}
+	var photos int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM assets WHERE owner_id = ?`, id).Scan(&photos); err != nil {
+		return err
+	}
+	if photos > 0 {
+		return ErrUserHolds
+	}
+	for _, q := range []string{
+		`DELETE FROM sync_acks WHERE token_hash IN (SELECT token_hash FROM sessions WHERE user_id = ?)`,
+		`DELETE FROM sessions WHERE user_id = ?`,
+		`DELETE FROM memory_assets WHERE memory_id IN (SELECT id FROM memories WHERE owner_id = ?)`,
+		`DELETE FROM memories WHERE owner_id = ?`,
+		`DELETE FROM shared_link_assets WHERE link_id IN (SELECT id FROM shared_links WHERE owner_id = ?)`,
+		`DELETE FROM shared_links WHERE owner_id = ?`,
+		`DELETE FROM album_assets WHERE album_id IN (SELECT id FROM albums WHERE owner_id = ?)`,
+		`DELETE FROM albums WHERE owner_id = ?`,
+		`DELETE FROM faces WHERE owner_id = ?`,
+		`DELETE FROM persons WHERE owner_id = ?`,
+		`UPDATE locations SET owner_id = '' WHERE owner_id = ?`,
+		`DELETE FROM users WHERE id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return fmt.Errorf("remove user: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // freeDir turns an email into a folder name nobody else has.

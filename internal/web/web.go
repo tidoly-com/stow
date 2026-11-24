@@ -106,6 +106,11 @@ type Web struct {
 	Spaces  []Space
 	// Notice is a line a build puts at the top of the admin page, as it stands now ("" for none)
 	Notice func() string
+	// RemoveUser, when a build sets it, takes an account away, what it holds given to another (to: their id)
+	// or put in the trash (to: "trash"); nil: accounts are not removed here
+	RemoveUser func(ctx context.Context, by store.User, id, to string) error
+	// UserHolds says what an account holds, for the question before it goes ("문서 3개 · 허브 1개")
+	UserHolds func(ctx context.Context, id string) string
 	// MeMenu are lines a build adds to the account menu, above 도움말: what each person sets up once
 	MeMenu []MenuItem
 	// Alone: the build has no photos (#47) — its first space is all there is: no switch, no photo pages, and
@@ -382,6 +387,7 @@ func (w *Web) Handler(loginStart, logout http.HandlerFunc) http.Handler {
 	m.HandleFunc("POST /admin/tidoly/auto", w.page(w.adminTidoly))
 	m.HandleFunc("POST /admin/tidoly/seen", w.page(w.adminTidoly))
 	m.HandleFunc("POST /admin/users/block", w.page(w.adminTidoly))
+	m.HandleFunc("POST /admin/users/remove", w.page(w.adminRemoveUser))
 	for _, mount := range w.Mount {
 		mount(m)
 	}
@@ -1133,12 +1139,17 @@ func (w *Web) adminPage(rw http.ResponseWriter, r *http.Request, user store.User
 		Invite                             string // how they join their phone, to send them
 		Came                               string // when they first came in, and how
 		Blocked                            bool   // tidoly's login is shut for them
+		Admin                              bool
+		Holds                              string // what they hold, said before they are removed
 		Tone                               int
 	}
 	accounts := make([]account, len(users))
 	for i, u := range users {
 		a := account{ID: u.ID, Name: u.Name, Email: u.Email, Location: u.Location, Tone: tone(u.ID), Invite: w.invite(ctx, u.Email),
-			Came: came(u), Blocked: u.Blocked}
+			Came: came(u), Blocked: u.Blocked, Admin: u.IsAdmin}
+		if w.RemoveUser != nil && !u.IsAdmin && w.UserHolds != nil {
+			a.Holds = w.UserHolds(ctx, u.ID)
+		}
 		if a.Name == "" {
 			a.Name = u.Email
 		}
@@ -1150,6 +1161,7 @@ func (w *Web) adminPage(rw http.ResponseWriter, r *http.Request, user store.User
 	}
 	data := w.frame(ctx, user, "관리", "admin")
 	data["Places"], data["Folders"], data["Users"], data["Problem"] = places, folders, accounts, problem
+	data["CanRemove"] = w.RemoveUser != nil
 	data["Outside"], data["VPN"] = w.Outside(ctx), w.vpnState(ctx)
 	if w.Notice != nil {
 		data["Notice"] = w.Notice()
@@ -1921,8 +1933,11 @@ func (w *Web) adminUsers(rw http.ResponseWriter, r *http.Request, user store.Use
 	}
 	if err != nil {
 		problem := "로그인 주소는 메일 주소여야 하고, 비밀번호는 네 글자 이상이어야 합니다."
+		var full store.NoSeat
 		if strings.Contains(err.Error(), "already") {
 			problem = "그 주소로는 이미 계정이 있습니다."
+		} else if errors.As(err, &full) {
+			problem = full.Why
 		}
 		w.adminPage(rw, r, user, problem, http.StatusBadRequest)
 		return
@@ -1986,6 +2001,27 @@ func (w *Web) adminConnectBack(rw http.ResponseWriter, r *http.Request, user sto
 		return
 	}
 	http.Redirect(rw, r, to, http.StatusSeeOther)
+}
+
+// adminRemoveUser takes an account away, as the admin chose what becomes of what it holds.
+func (w *Web) adminRemoveUser(rw http.ResponseWriter, r *http.Request, user store.User) {
+	if !user.IsAdmin || w.RemoveUser == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	id, to := r.FormValue("user"), r.FormValue("to")
+	if to == "pick" {
+		to = r.FormValue("pick")
+	}
+	if id == user.ID || to == id || to == "" {
+		w.adminPage(rw, r, user, "그렇게는 지울 수 없습니다.", http.StatusBadRequest)
+		return
+	}
+	if err := w.RemoveUser(r.Context(), user, id, to); err != nil {
+		w.adminPage(rw, r, user, "계정을 지우지 못했습니다: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(rw, r, "/admin#users", http.StatusSeeOther)
 }
 
 // adminTidoly changes what the owner holds: the link itself, whether tidoly's people get in by themselves,

@@ -83,6 +83,14 @@ code { font: .875rem ui-monospace, Menlo, Consolas, monospace; background: var(-
 .users .reset[open] > summary { display: none; }
 .users .reset form { display: flex; gap: 8px; }
 .users .new[hidden] { display: none; }
+.users form.drop { padding: 14px 20px 16px 76px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--danger-soft) 45%, var(--card)); font-size: .9375rem; }
+.users form.drop[hidden] { display: none; }
+.users form.drop p { margin: 0 0 10px; }
+.users .give { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
+.users .give input[type=radio] { flex: none; width: 18px; height: 18px; margin: 3px 0 0; padding: 0; accent-color: var(--primary); }
+.users .give .txt { flex: 1; min-width: 0; } .users .give .txt .dim { display: block; }
+.users .give select { width: auto; margin-left: 6px; height: 32px; }
+.users .drop .go { margin-top: 12px; display: flex; gap: 8px; }
 .users .new .fields { display: flex; flex-wrap: wrap; gap: 8px; }
 .users .new .fields input { flex: 1 1 160px; min-width: 0; }
 h2.with-act { display: flex; align-items: center; gap: 8px; }
