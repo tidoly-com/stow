@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"github.com/tidoly-com/stow/internal/i18n"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
@@ -103,7 +106,10 @@ func anotherWindow(origin string) func(link string) {
 // loading is what the window shows until the server answers — on a slow machine that takes a while, and
 // a window that does not come makes people start the app again (2026-10-17).
 // loadingPage is what the window shows until the server answers.
-func loadingPage() string { return strings.Replace(loading, "{{opening}}", app.Opening, 1) }
+func loadingPage() string {
+	words, _ := json.Marshal([]string{tr("{0}초"), tr("{0}초 — 처음 뜰 때나 PC 가 바쁠 때는 1분쯤 걸립니다"), tr("{0}초 — 오래 걸립니다. 트레이 아이콘 → 끝내기 뒤 다시 열어 보세요")})
+	return strings.NewReplacer("{{opening}}", html.EscapeString(tr(app.Opening)), "{{words}}", string(words), `<html lang="ko">`, `<html lang="`+i18n.System()+`">`).Replace(loading)
+}
 
 const loading = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
 html,body{height:100%;margin:0}
@@ -117,7 +123,8 @@ small{font-size:13px;opacity:.8}
 </style></head><body><b><span>tidoly</span>stow</b><i></i><p>{{opening}}</p><small id="t"></small>
 <script>
 var s=0,t=document.getElementById("t");
-setInterval(function(){s++;t.textContent=s<20?s+"초":s<90?s+"초 — 처음 뜰 때나 PC 가 바쁠 때는 1분쯤 걸립니다":s+"초 — 오래 걸립니다. 트레이 아이콘 → 끝내기 뒤 다시 열어 보세요";},1000);
+var w={{words}};
+setInterval(function(){s++;t.textContent=(s<20?w[0]:s<90?w[1]:w[2]).replace("{0}",s);},1000);
 </script></body></html>`
 
 // answers says whether the tidoly stow at the page's address answers.

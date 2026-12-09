@@ -10,6 +10,7 @@ import (
 	"net/url"
 
 	"github.com/skip2/go-qrcode"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/lan"
 	"github.com/tidoly-com/stow/internal/store"
 	"github.com/tidoly-com/stow/internal/vpn"
@@ -46,7 +47,7 @@ func (w *Web) adminVPN(rw http.ResponseWriter, r *http.Request, user store.User)
 		return
 	}
 	if !lan.From(r) {
-		w.adminPage(rw, r, user, "VPN 은 집 안에서 설정합니다 — 이 PC 와 같은 와이파이에서 열어 주세요.", http.StatusForbidden)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "VPN 은 집 안에서 설정합니다 — 이 PC 와 같은 와이파이에서 열어 주세요."), http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()
@@ -56,7 +57,7 @@ func (w *Web) adminVPN(rw http.ResponseWriter, r *http.Request, user store.User)
 		err = w.VPN.SetOn(ctx, r.FormValue("on") != "")
 	case "/admin/vpn/endpoint":
 		if err = w.VPN.SetEndpoint(ctx, r.FormValue("endpoint")); err != nil {
-			w.adminPage(rw, r, user, "바깥 주소는 IP 나 이름(예: myhome.example.com)으로, 공유기가 다른 포트를 쓰면 뒤에 :포트 를 붙여 적어 주세요.", http.StatusBadRequest)
+			w.adminPage(rw, r, user, i18n.T(r.Context(), "바깥 주소는 IP 나 이름(예: myhome.example.com)으로, 공유기가 다른 포트를 쓰면 뒤에 :포트 를 붙여 적어 주세요."), http.StatusBadRequest)
 			return
 		}
 	case "/admin/vpn/devices":
@@ -66,7 +67,7 @@ func (w *Web) adminVPN(rw http.ResponseWriter, r *http.Request, user store.User)
 	}
 	if err != nil {
 		log.Printf("web: vpn: %v", err)
-		w.adminPage(rw, r, user, "VPN 을 바꾸지 못했습니다: "+err.Error(), http.StatusBadRequest)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "VPN 을 바꾸지 못했습니다: {0}", err.Error()), http.StatusBadRequest)
 		return
 	}
 	to := back(r)
@@ -104,12 +105,12 @@ func (w *Web) adminUpdate(rw http.ResponseWriter, r *http.Request, user store.Us
 		return
 	}
 	if !lan.From(r) {
-		w.adminPage(rw, r, user, "업데이트는 집 안에서 합니다 — 이 PC 와 같은 와이파이에서 열어 주세요.", http.StatusForbidden)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "업데이트는 집 안에서 합니다 — 이 PC 와 같은 와이파이에서 열어 주세요."), http.StatusForbidden)
 		return
 	}
 	if err := w.Update.Install(r.Context()); err != nil {
 		log.Printf("web: update: %v", err)
-		w.adminPage(rw, r, user, "업데이트를 시작하지 못했습니다. 잠시 뒤에 다시 해 주세요.", http.StatusBadGateway)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "업데이트를 시작하지 못했습니다. 잠시 뒤에 다시 해 주세요."), http.StatusBadGateway)
 		return
 	}
 	http.Redirect(rw, r, "/admin/update", http.StatusSeeOther)
@@ -125,7 +126,7 @@ func (w *Web) updating(rw http.ResponseWriter, r *http.Request, user store.User)
 		http.Redirect(rw, r, "/admin", http.StatusSeeOther)
 		return
 	}
-	w.render(rw, "updating", map[string]any{"Title": "업데이트", "From": w.Update.Current, "To": w.Update.Newer()})
+	w.render(rw, r, "updating", map[string]any{"Title": "업데이트", "From": w.Update.Current, "To": w.Update.Newer()})
 }
 
 // updateState is this program's version and how its update is doing, for the page waiting on it.

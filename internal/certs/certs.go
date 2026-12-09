@@ -27,6 +27,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/tidoly-com/stow/internal/i18n"
 )
 
 // Call is a request to tidoly-home made as this server, with its key: the answer's status and body.
@@ -45,7 +47,7 @@ type Keeper struct {
 	mu    sync.Mutex
 	cert  *tls.Certificate
 	host  string
-	state string
+	state i18n.Text
 }
 
 const renewBefore = 30 * 24 * time.Hour
@@ -74,16 +76,21 @@ func (k *Keeper) Have(host string) bool {
 }
 
 // State is how getting the certificate goes, in words for the admin page: "" when there is one.
-func (k *Keeper) State() string {
+func (k *Keeper) State() string { return k.StateIn(i18n.Korean) }
+
+// StateIn is State in lang.
+func (k *Keeper) StateIn(lang string) string { return k.text().In(lang) }
+
+func (k *Keeper) text() i18n.Text {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.state
 }
 
 // Asking says whether a certificate is being asked for right now: it comes within a minute or so.
-func (k *Keeper) Asking() bool { return k.State() == asking }
+func (k *Keeper) Asking() bool { return k.text().Key == asking }
 
-func (k *Keeper) setState(s string) {
+func (k *Keeper) setState(s i18n.Text) {
 	k.mu.Lock()
 	k.state = s
 	k.mu.Unlock()
@@ -94,7 +101,7 @@ func (k *Keeper) setState(s string) {
 func (k *Keeper) Keep(ctx context.Context, host string) {
 	if host == "" {
 		k.mu.Lock()
-		k.cert, k.host, k.state = nil, "", ""
+		k.cert, k.host, k.state = nil, "", i18n.Text{}
 		k.mu.Unlock()
 		return
 	}
@@ -114,7 +121,7 @@ func (k *Keeper) Keep(ctx context.Context, host string) {
 					return
 				}
 				log.Printf("certificate: %v", err)
-				k.setState("인증서를 받지 못했습니다 — " + err.Error())
+				k.setState(i18n.Say("인증서를 받지 못했습니다 — {0}", i18n.Of(err)))
 				wait = k.Retry
 			}
 		}
@@ -143,7 +150,7 @@ func (k *Keeper) load(host string) error {
 		return err
 	}
 	k.mu.Lock()
-	k.cert, k.host, k.state = &cert, host, ""
+	k.cert, k.host, k.state = &cert, host, i18n.Text{}
 	k.mu.Unlock()
 	return nil
 }
@@ -160,18 +167,18 @@ func (k *Keeper) obtain(ctx context.Context, host string) error {
 		return err
 	}
 	body, _ := json.Marshal(map[string]string{"csr": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))})
-	k.setState(asking)
+	k.setState(i18n.Say(asking))
 	status, answer, err := k.Home(ctx, "POST", "/stow/certificate", body)
 	switch {
 	case err != nil:
 		return err
 	case status == http.StatusAccepted, status == http.StatusConflict: // asked now, or one asked earlier is in progress
 	case status == http.StatusTooManyRequests:
-		return errors.New("오늘 신청이 너무 많았습니다. 내일 다시 신청합니다")
+		return i18n.Errorf("오늘 신청이 너무 많았습니다. 내일 다시 신청합니다")
 	case status == http.StatusUnauthorized:
-		return errors.New("tidoly 가 이 서버의 열쇠를 받지 않습니다")
+		return i18n.Errorf("tidoly 가 이 서버의 열쇠를 받지 않습니다")
 	case status == http.StatusServiceUnavailable:
-		return errors.New("tidoly 의 인증서 발급이 닫혀 있습니다")
+		return i18n.Errorf("tidoly 의 인증서 발급이 닫혀 있습니다")
 	default:
 		return fmt.Errorf("tidoly answered %d: %s", status, short(answer))
 	}
@@ -200,7 +207,7 @@ func (k *Keeper) obtain(ctx context.Context, host string) error {
 		case "PENDING":
 			continue
 		case "FAILED":
-			return fmt.Errorf("tidoly 가 발급에 실패했습니다: %s", got.Error)
+			return i18n.Errorf("tidoly 가 발급에 실패했습니다: {0}", got.Error)
 		case "VALID":
 			if err := k.take(host, key, []byte(got.Certificate)); err != nil {
 				return err
@@ -239,7 +246,7 @@ func (k *Keeper) take(host string, key *ecdsa.PrivateKey, chain []byte) error {
 		return err
 	}
 	k.mu.Lock()
-	k.cert, k.host, k.state = &cert, host, ""
+	k.cert, k.host, k.state = &cert, host, i18n.Text{}
 	k.mu.Unlock()
 	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"encoding/xml"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -183,7 +184,7 @@ func windowClosed() {
 	script := `[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
 $x = New-Object Windows.Data.Xml.Dom.XmlDocument
-$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>` + app.Name + ` 는 계속 돌고 있습니다</text><text>` + app.Running + `</text></binding></visual></toast>')
+$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>` + toastText(tr("{0} 는 계속 돌고 있습니다", app.Name)) + `</text><text>` + toastText(tr(app.Running)) + `</text></binding></visual></toast>')
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('` + app.Notifier + `').Show([Windows.UI.Notifications.ToastNotification]::new($x))`
 	toast := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(script))
 	toast.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
@@ -248,4 +249,11 @@ func showInTray() {
 			icon.Close()
 		}
 	}
+}
+
+// toastText is s fit for the notification: XML text inside a PowerShell string in single quotes.
+func toastText(s string) string {
+	var b strings.Builder
+	xml.EscapeText(&b, []byte(s))
+	return strings.ReplaceAll(b.String(), "'", "''")
 }

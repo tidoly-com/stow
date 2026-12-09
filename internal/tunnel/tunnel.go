@@ -12,7 +12,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"os"
@@ -25,6 +24,8 @@ import (
 	"github.com/fatedier/frp/client"
 	"github.com/fatedier/frp/pkg/config/source"
 	v1 "github.com/fatedier/frp/pkg/config/v1"
+
+	"github.com/tidoly-com/stow/internal/i18n"
 )
 
 //go:embed roots.pem
@@ -45,7 +46,7 @@ type Tunnel struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
-	state  string
+	state  i18n.Text
 }
 
 // Set starts the tunnel for a slug and its key, to the frps tidoly named for it (host:port), or — with an
@@ -61,14 +62,14 @@ func (t *Tunnel) Set(slug, key, server string, https bool) {
 		<-done
 	}
 	if slug == "" {
-		t.setState("")
+		t.setState(i18n.Text{})
 		return
 	}
 	if t.Server != "" {
 		server = t.Server
 	}
 	if server == "" {
-		t.setState("터널 준비 중입니다 — tidoly 가 터널 서버를 정하면 저절로 열립니다")
+		t.setState(i18n.Say("터널 준비 중입니다 — tidoly 가 터널 서버를 정하면 저절로 열립니다"))
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -88,16 +89,21 @@ func (t *Tunnel) Close() { t.Set("", "", "", false) }
 const connecting = "연결하는 중"
 
 // Connecting says whether the tunnel is on its way up.
-func (t *Tunnel) Connecting() bool { return t.State() == connecting }
+func (t *Tunnel) Connecting() bool { return t.text().Key == connecting }
 
 // State says how the tunnel is doing, in words for the admin page: "" while it is up, or not wanted.
-func (t *Tunnel) State() string {
+func (t *Tunnel) State() string { return t.StateIn(i18n.Korean) }
+
+// StateIn is State in lang.
+func (t *Tunnel) StateIn(lang string) string { return t.text().In(lang) }
+
+func (t *Tunnel) text() i18n.Text {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.state
 }
 
-func (t *Tunnel) setState(s string) {
+func (t *Tunnel) setState(s i18n.Text) {
 	t.mu.Lock()
 	t.state = s
 	t.mu.Unlock()
@@ -107,7 +113,7 @@ func (t *Tunnel) setState(s string) {
 func (t *Tunnel) keep(ctx context.Context, slug, key, server string, https bool) {
 	wait := 5 * time.Second
 	for {
-		t.setState(connecting)
+		t.setState(i18n.Say(connecting))
 		err := t.run(ctx, slug, key, server, https)
 		if ctx.Err() != nil {
 			return
@@ -131,21 +137,20 @@ func waitsForAPlace(err string) bool { return strings.Contains(err, "waiting") }
 const waiting = "터널 자리를 기다리는 중입니다 — 차례가 오면 저절로 연결되고 메일로 알려 드립니다"
 
 // inLine puts the place in the line in words; the place is asked for again every so often, as it moves.
-func inLine(position int, opensAt time.Time) string {
-	return fmt.Sprintf("대기 %d번째 · 다음 자리는 %s 에 열립니다 · 차례가 오면 저절로 연결되고 메일로 알려 드립니다",
-		position, opensAt.Local().Format("1월 2일 15:04"))
+func inLine(position int, opensAt time.Time) i18n.Text {
+	return i18n.Say("대기 {0}번째 · 다음 자리는 {1} 에 열립니다 · 차례가 오면 저절로 연결되고 메일로 알려 드립니다", position, i18n.Moment(opensAt))
 }
 
 // problem puts what went wrong in words for the owner.
-func problem(err error) string {
+func problem(err error) i18n.Text {
 	text := err.Error()
 	switch {
 	case waitsForAPlace(text):
-		return waiting
+		return i18n.Say(waiting)
 	case strings.Contains(text, "not allowed"):
-		return "tidoly 가 이 서버의 열쇠를 받지 않습니다 — 다른 PC 가 같은 주소로 연결했거나 tidoly 가 이 주소를 멈췄습니다"
+		return i18n.Say("tidoly 가 이 서버의 열쇠를 받지 않습니다 — 다른 PC 가 같은 주소로 연결했거나 tidoly 가 이 주소를 멈췄습니다")
 	default:
-		return "터널 서버에 닿지 않습니다 — 다시 시도하는 중"
+		return i18n.Say("터널 서버에 닿지 않습니다 — 다시 시도하는 중")
 	}
 }
 
@@ -234,7 +239,7 @@ func (t *Tunnel) run(ctx context.Context, slug, key, server string, https bool) 
 							break
 						}
 						asked = time.Now()
-						t.setState(waiting)
+						t.setState(i18n.Say(waiting))
 						if t.Waiting != nil {
 							if position, opensAt, ok := t.Waiting(ctx); ok {
 								t.setState(inLine(position, opensAt))
@@ -244,7 +249,7 @@ func (t *Tunnel) run(ctx context.Context, slug, key, server string, https bool) 
 				}
 			}
 			if up == len(names) {
-				t.setState("")
+				t.setState(i18n.Text{})
 			}
 		}
 	}

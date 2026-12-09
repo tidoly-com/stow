@@ -29,9 +29,10 @@ import (
 	"time"
 
 	"github.com/tidoly-com/stow/internal/account"
-	"github.com/tidoly-com/stow/internal/certs"
 	"github.com/tidoly-com/stow/internal/backup"
+	"github.com/tidoly-com/stow/internal/certs"
 	"github.com/tidoly-com/stow/internal/disk"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/install"
 	"github.com/tidoly-com/stow/internal/library"
 	"github.com/tidoly-com/stow/internal/media"
@@ -495,7 +496,8 @@ func (o *outsideLink) set(l account.Link) {
 func outside(api *account.Accounts, tun *tunnel.Tunnel, keeper *certs.Keeper) func(context.Context) web.Outside {
 	return func(ctx context.Context) web.Outside {
 		host := api.Link().Host
-		return web.Outside{Host: host, Tunnel: tun.State(), Problem: api.LinkProblem(), AutoAdd: api.AutoAdd(ctx), Cert: keeper.State(), HTTPS: keeper.Have(host),
+		lang := i18n.Lang(ctx)
+		return web.Outside{Host: host, Tunnel: tun.StateIn(lang), Problem: i18n.Tr(lang, api.LinkProblem()), AutoAdd: api.AutoAdd(ctx), Cert: keeper.StateIn(lang), HTTPS: keeper.Have(host),
 			Busy: tun.Connecting() || keeper.Asking(), Last: api.LastHost(ctx)}
 	}
 }

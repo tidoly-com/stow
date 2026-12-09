@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/tidoly-com/stow/internal/i18n"
 )
 
 // Config is the settings file. Without a folder, the server shows the setup instead of starting.
@@ -177,21 +179,22 @@ func fetch(ctx context.Context, part Part, progress func(got, size int64)) error
 // Invite is what the owner sends a family member: how to join the phone to this server. With an email
 // it names the login address; the password is never in it — it is told apart. An https address is one
 // that works away from home (the tunnel), so the line about the home Wi-Fi is left out.
-func Invite(address, email string, tidoly bool) string {
-	b := "tidoly stow 에 사진을 백업하세요.\n\n" +
-		"1. 폰에 Immich 앱을 설치합니다 — App Store · Google Play 에서 \"Immich\"\n" +
-		"2. 앱을 열고 서버 주소에 넣습니다: " + address + "\n"
+func Invite(lang, address, email string, tidoly bool) string {
+	t := func(s string, args ...any) string { return i18n.Tr(lang, s, args...) }
+	b := t("tidoly stow 에 사진을 백업하세요.") + "\n\n" +
+		t("1. 폰에 Immich 앱을 설치합니다 — App Store · Google Play 에서 \"Immich\"") + "\n" +
+		t("2. 앱을 열고 서버 주소에 넣습니다: {0}", address) + "\n"
 	switch {
 	case tidoly:
-		b += "3. \"Login with tidoly\" 를 누르고, 초대받은 구글 계정으로 로그인합니다. 집 밖에서도 됩니다.\n"
+		b += t("3. \"Login with tidoly\" 를 누르고, 초대받은 구글 계정으로 로그인합니다. 집 밖에서도 됩니다.") + "\n"
 	case email != "":
-		b += "3. 로그인 주소: " + email + "\n4. 비밀번호는 따로 알려 드릴게요.\n"
+		b += t("3. 로그인 주소: {0}", email) + "\n" + t("4. 비밀번호는 따로 알려 드릴게요.") + "\n"
 	default:
-		b += "3. 로그인 주소와 비밀번호는 따로 알려 드릴게요.\n"
+		b += t("3. 로그인 주소와 비밀번호는 따로 알려 드릴게요.") + "\n"
 	}
-	b += "그다음 앱에서 백업을 켜면 폰의 사진이 저장됩니다.\n"
+	b += t("그다음 앱에서 백업을 켜면 폰의 사진이 저장됩니다.") + "\n"
 	if !strings.HasPrefix(address, "https://") {
-		b += "\n※ 집 와이파이에 연결된 상태에서 해 주세요."
+		b += "\n" + t("※ 집 와이파이에 연결된 상태에서 해 주세요.")
 	}
 	return b
 }

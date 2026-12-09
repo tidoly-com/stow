@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/install"
 	"github.com/tidoly-com/stow/internal/lan"
 	"github.com/tidoly-com/stow/internal/nearby"
@@ -101,6 +102,7 @@ func (in *Install) Handler() http.Handler {
 	m := http.NewServeMux()
 	sub, _ := fs.Sub(static, "static")
 	m.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(sub)))
+	m.HandleFunc("GET /i18n/{lang}", langScript)
 	m.HandleFunc("GET /api/server/ping", func(rw http.ResponseWriter, r *http.Request) { rw.Write([]byte(`{"res":"pong"}`)) })
 	m.HandleFunc("GET /install/state", func(rw http.ResponseWriter, r *http.Request) { rw.Write([]byte(`{"installing":true}`)) })
 	m.HandleFunc("GET /install", in.wayPage)
@@ -117,20 +119,20 @@ func (in *Install) Handler() http.Handler {
 	// No account exists yet to log in with, and the setup walks this machine's folders: at home only.
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if !lan.From(r) && r.URL.Path != "/api/server/ping" {
-			http.Error(rw, "tidoly stow 의 설치는 이 PC 나 같은 와이파이의 기기에서만 할 수 있습니다.", http.StatusForbidden)
+			http.Error(rw, i18n.Tr(i18n.FromRequest(r), "tidoly stow 의 설치는 이 PC 나 같은 와이파이의 기기에서만 할 수 있습니다."), http.StatusForbidden)
 			return
 		}
-		m.ServeHTTP(rw, r)
+		i18n.Middleware(m).ServeHTTP(rw, r)
 	})
 }
 
-func (in *Install) render(rw http.ResponseWriter, name string, data map[string]any) {
+func (in *Install) render(rw http.ResponseWriter, r *http.Request, name string, data map[string]any) {
 	data["Title"] = "설치"
 	data["Words"] = in.words()
 	if n := data["Step"].(int); n > 0 { // the way this PC is used comes before the numbered steps
 		data["Steps"] = stepsOf(in.words().Steps, n)
 	}
-	if err := pages.ExecuteTemplate(rw, name, data); err != nil {
+	if err := execute(rw, r, name, data); err != nil {
 		log.Printf("install: %s: %v", name, err)
 	}
 }
@@ -141,7 +143,7 @@ func (in *Install) wayPage(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "/install/folder", http.StatusSeeOther)
 		return
 	}
-	in.render(rw, "install-way", map[string]any{"Step": 0})
+	in.render(rw, r, "install-way", map[string]any{"Step": 0})
 }
 
 // connectPage lists the tidoly stow servers in the house, and takes an address for one not found.
@@ -154,7 +156,7 @@ func (in *Install) connectPage(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("install: looking for servers: %v", err)
 	}
-	in.render(rw, "install-connect", map[string]any{"Step": 0, "Found": found, "Address": r.URL.Query().Get("address"), "Problem": r.URL.Query().Get("problem")})
+	in.render(rw, r, "install-connect", map[string]any{"Step": 0, "Found": found, "Address": r.URL.Query().Get("address"), "Problem": r.URL.Query().Get("problem")})
 }
 
 // connect takes the server to look at: it must answer as tidoly stow. The settings then say so, and the
@@ -164,17 +166,17 @@ func (in *Install) connect(rw http.ResponseWriter, r *http.Request) {
 	name, err := aboutServer(r.Context(), address)
 	if err != nil {
 		log.Printf("install: %s: %v", address, err)
-		q := url.Values{"address": {r.FormValue("address")}, "problem": {"그 주소에서 tidoly stow 를 찾지 못했습니다. 그 PC 에서 tidoly stow 가 켜져 있는지, 같은 와이파이인지 확인해 주세요."}}
+		q := url.Values{"address": {r.FormValue("address")}, "problem": {i18n.T(r.Context(), "그 주소에서 tidoly stow 를 찾지 못했습니다. 그 PC 에서 tidoly stow 가 켜져 있는지, 같은 와이파이인지 확인해 주세요.")}}
 		http.Redirect(rw, r, "/install/connect?"+q.Encode(), http.StatusSeeOther)
 		return
 	}
 	if err := (install.Config{Server: address}).Save(in.Config); err != nil {
 		log.Printf("install: %v", err)
-		http.Redirect(rw, r, "/install/connect?problem="+url.QueryEscape("설정을 저장하지 못했습니다: "+err.Error()), http.StatusSeeOther)
+		http.Redirect(rw, r, "/install/connect?problem="+url.QueryEscape(i18n.T(r.Context(), "설정을 저장하지 못했습니다: {0}", err.Error())), http.StatusSeeOther)
 		return
 	}
 	log.Printf("install: this PC looks at %s (%s); no photo server here", address, name)
-	in.render(rw, "install-connected", map[string]any{"Step": 0, "Server": address, "Name": name})
+	in.render(rw, r, "install-connected", map[string]any{"Step": 0, "Server": address, "Name": name})
 	in.leave()
 }
 
@@ -235,14 +237,14 @@ func (in *Install) folderPage(rw http.ResponseWriter, r *http.Request) {
 	at := r.URL.Query().Get("at")
 	data := map[string]any{"Step": 1, "Suggest": in.Suggest, "Again": exists(filepath.Join(in.Suggest, ".stow")), "Problem": r.URL.Query().Get("problem")}
 	if r.URL.Query().Has("at") {
-		look, err := lookIn(at)
+		look, err := lookIn(i18n.Lang(r.Context()), at)
 		if err != nil {
 			http.Redirect(rw, r, "/install/folder", http.StatusSeeOther)
 			return
 		}
 		data["Look"], data["Earlier"] = look, look.At != "" && exists(filepath.Join(look.At, ".stow"))
 	}
-	in.render(rw, "install", data)
+	in.render(rw, r, "install", data)
 }
 
 // choose takes the folder: it is made if it is not there, and must be writable.
@@ -252,17 +254,17 @@ func (in *Install) choose(rw http.ResponseWriter, r *http.Request) {
 	// a new folder to make inside the chosen one: a plain name, never a way out of it
 	if name := strings.TrimSpace(r.FormValue("name")); name != "" {
 		if strings.ContainsAny(name, `/\:`) || name == "." || name == ".." {
-			http.Redirect(rw, r, "/install/folder?at="+url.QueryEscape(dir)+"&problem="+url.QueryEscape("새 폴더 이름에는 / \\ : 를 쓸 수 없습니다: "+name), http.StatusSeeOther)
+			http.Redirect(rw, r, "/install/folder?at="+url.QueryEscape(dir)+"&problem="+url.QueryEscape(i18n.T(r.Context(), "새 폴더 이름에는 / \\ : 를 쓸 수 없습니다: {0}", name)), http.StatusSeeOther)
 			return
 		}
 		dir = filepath.Join(dir, name)
 	}
 	if !filepath.IsAbs(dir) {
-		problem = "전체 경로가 아닙니다: " + dir
+		problem = i18n.T(r.Context(), "전체 경로가 아닙니다: {0}", dir)
 	} else if err := os.MkdirAll(dir, 0o755); err != nil {
-		problem = "이 폴더를 만들 수 없습니다: " + dir
+		problem = i18n.T(r.Context(), "이 폴더를 만들 수 없습니다: {0}", dir)
 	} else if f, err := os.CreateTemp(dir, ".stow-check-"); err != nil {
-		problem = "이 폴더에 쓸 수 없습니다: " + dir
+		problem = i18n.T(r.Context(), "이 폴더에 쓸 수 없습니다: {0}", dir)
 	} else {
 		f.Close()
 		os.Remove(f.Name())
@@ -301,12 +303,16 @@ func (in *Install) preparePage(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "/install", http.StatusSeeOther)
 		return
 	}
-	in.render(rw, "install-prepare", map[string]any{"Step": 2, "Chosen": chosen, "Earlier": exists(filepath.Join(chosen, ".stow")), "Nothing": len(in.Parts) == 0})
+	in.render(rw, r, "install-prepare", map[string]any{"Step": 2, "Chosen": chosen, "Earlier": exists(filepath.Join(chosen, ".stow")), "Nothing": len(in.Parts) == 0})
 }
 
 func (in *Install) report(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(rw).Encode(in.progress.Report())
+	report := in.progress.Report()
+	for i := range report.Parts {
+		report.Parts[i].Name = i18n.T(r.Context(), report.Parts[i].Name)
+	}
+	json.NewEncoder(rw).Encode(report)
 }
 
 func (in *Install) prepareAgain(rw http.ResponseWriter, r *http.Request) {
@@ -325,10 +331,10 @@ func (in *Install) finish(rw http.ResponseWriter, r *http.Request) {
 	}
 	if err := (install.Config{Data: chosen}).Save(in.Config); err != nil {
 		log.Printf("install: %v", err)
-		http.Redirect(rw, r, "/install?problem="+url.QueryEscape("설정을 저장하지 못했습니다: "+err.Error()), http.StatusSeeOther)
+		http.Redirect(rw, r, "/install?problem="+url.QueryEscape(i18n.T(r.Context(), "설정을 저장하지 못했습니다: {0}", err.Error())), http.StatusSeeOther)
 		return
 	}
 	log.Printf("install: photos go to %s; starting again as the photo server", chosen)
-	in.render(rw, "install-starting", map[string]any{"Step": 3})
+	in.render(rw, r, "install-starting", map[string]any{"Step": 3})
 	in.leave()
 }

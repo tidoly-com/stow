@@ -1,5 +1,9 @@
 package main
 
+import (
+	"github.com/tidoly-com/stow/internal/i18n"
+)
+
 // app is what this build of the app is: tidoly stow's by default. A build of another program on the same
 // ground (Plus, #47) puts its own in, in init, so that both can be on one PC and neither takes the other's
 // port, settings, tray entry or login item.
@@ -23,3 +27,6 @@ var app = struct {
 	Running:  "트레이에서 폰 사진을 받습니다. 끄려면 트레이 아이콘 → 끝내기.",
 	QuitHint: "tidoly stow 를 끕니다 — 폰의 백업도 멈춥니다",
 }
+
+// tr puts s into this computer's language (stow #11): the app's words above are put in where they show.
+func tr(s string, args ...any) string { return i18n.Tr(i18n.System(), s, args...) }

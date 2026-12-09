@@ -2077,8 +2077,8 @@ func TestNewPhotosGoToAnAddedLocationAndOldOnesStay(t *testing.T) {
 	}
 	// one person's photos can go somewhere else than everyone's
 	_, page = e.browse("/admin", owner)
-	account := regexp.MustCompile(`(?s)kid@example\.com</span><span class="dim">[^<]*</span></span>\s*<span class="acts"><form method="post" action="/admin/location" data-auto><input type="hidden" name="user" value="([0-9a-f-]{36})"`).FindStringSubmatch(page)
-	if account == nil || !strings.Contains(page, "owner@example.com</span>") {
+	account := regexp.MustCompile(`(?s)kid@example\.com\)?</b><span class="dim">[^<]*</span></span>\s*<span class="acts"><form method="post" action="/admin/location" data-auto><input type="hidden" name="user" value="([0-9a-f-]{36})"`).FindStringSubmatch(page)
+	if account == nil || !strings.Contains(page, "owner@example.com)</b>") {
 		t.Fatalf("the admin page must list both accounts: %s", page)
 	}
 	post(owner, "/admin/location", url.Values{"user": {account[1]}, "location": {"home"}})

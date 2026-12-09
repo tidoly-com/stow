@@ -5,6 +5,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"github.com/skip2/go-qrcode"
 	"github.com/tidoly-com/stow/internal/backup"
 	"github.com/tidoly-com/stow/internal/disk"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/install"
 	"github.com/tidoly-com/stow/internal/lan"
 	"github.com/tidoly-com/stow/internal/library"
@@ -41,7 +43,40 @@ var static embed.FS
 
 // The pages say where the app sits as the system of this machine has it: the Mac's menu bar, Windows'
 // tray, a Linux service (system).
-var pages = template.Must(template.New("pages.html").Funcs(template.FuncMap{"system": func() string { return runtime.GOOS }, "source": func() string { return SourceURL }}).ParseFS(static, "static/pages.html"))
+var pages = template.Must(template.New("pages.html").Funcs(template.FuncMap{"system": func() string { return runtime.GOOS }, "source": func() string { return SourceURL }}).
+	Funcs(words(i18n.Korean)).ParseFS(static, "static/pages.html"))
+
+// words are the template functions that put sentences into lang: {{t "…"}} a sentence, {{th "…"}} the same
+// for a sentence of our own that carries markup, {{lang}} names it.
+func words(lang string) template.FuncMap {
+	return template.FuncMap{
+		"t": func(s string, args ...any) string { return i18n.Tr(lang, s, args...) },
+		"th": func(s string, args ...any) template.HTML { // the sentence is ours; what goes into it is not
+			for i, a := range args {
+				args[i] = template.HTMLEscapeString(fmt.Sprint(a))
+			}
+			return template.HTML(i18n.Tr(lang, s, args...))
+		},
+		"lang": func() string { return lang },
+	}
+}
+
+// pagesIn holds the pages once for each language, made the first time a page is drawn — after AddPages.
+var (
+	pagesOnce sync.Once
+	pagesIn   map[string]*template.Template
+)
+
+// execute writes the page called name in the language of r.
+func execute(rw http.ResponseWriter, r *http.Request, name string, data any) error {
+	pagesOnce.Do(func() {
+		pagesIn = map[string]*template.Template{}
+		for _, lang := range i18n.Langs() {
+			pagesIn[lang] = template.Must(pages.Clone()).Funcs(words(lang))
+		}
+	})
+	return pagesIn[i18n.Lang(r.Context())].ExecuteTemplate(rw, name, data)
+}
 
 type Web struct {
 	Store   *store.Store
@@ -226,10 +261,8 @@ func stamp(a store.Asset) string {
 	return a.FileCreatedAt
 }
 
-var weekdays = [...]string{"일", "월", "화", "수", "목", "금", "토"}
-
 // days cuts a list that is already in order into days, each with the heading a person would say.
-func days(list []cell, assets []store.Asset, now time.Time) []day {
+func days(lang string, list []cell, assets []store.Asset, now time.Time) []day {
 	var out []day
 	last := ""
 	for i, a := range assets {
@@ -242,11 +275,11 @@ func days(list []cell, assets []store.Asset, now time.Time) []day {
 			if at, err := time.Parse("2006-01-02", key); err == nil {
 				switch key {
 				case now.Format("2006-01-02"):
-					label = "오늘"
+					label = i18n.Tr(lang, "오늘")
 				case now.AddDate(0, 0, -1).Format("2006-01-02"):
-					label = "어제"
+					label = i18n.Tr(lang, "어제")
 				default:
-					label = at.Format("2006년 1월 2일") + " (" + weekdays[at.Weekday()] + ")"
+					label = i18n.Day(lang, at)
 				}
 			}
 			out = append(out, day{Label: label})
@@ -267,6 +300,22 @@ func bytesText(n int64) string {
 	return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
 }
 
+// monthLabel names a month key "2026-10" as people of lang do.
+func monthLabel(lang, key string) string {
+	if at, err := time.Parse("2006-01", key); err == nil {
+		return i18n.Month(lang, at)
+	}
+	return key
+}
+
+// shortTime is a moment of this year as people of lang write it: "10월 14일 15:04" or "Oct 14, 15:04".
+func shortTime(lang string, at time.Time) string {
+	if lang == i18n.Korean {
+		return at.Format("1월 2일 15:04")
+	}
+	return at.Format("Jan 2, 15:04")
+}
+
 // countText writes a count with its thousands apart: 14,298.
 func countText(n int64) string {
 	s := strconv.FormatInt(n, 10)
@@ -277,11 +326,11 @@ func countText(n int64) string {
 }
 
 // progressText is how far a count of done things is in all of them: "3,913 / 14,298장 (27%)".
-func progressText(done, total int64) string {
+func progressText(lang string, done, total int64) string {
 	if total <= 0 {
-		return countText(done) + "장"
+		return i18n.Tr(lang, "{0}장", countText(done))
 	}
-	return fmt.Sprintf("%s / %s장 (%d%%)", countText(done), countText(total), percent(done, total))
+	return i18n.Tr(lang, "{0} / {1}장 ({2}%)", countText(done), countText(total), percent(done, total))
 }
 
 // percent rounds down, so 100 means all of them, never all but a few.
@@ -329,12 +378,13 @@ func (w *Web) Handler(loginStart, logout http.HandlerFunc) http.Handler {
 	m := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	m.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(files)))
+	m.HandleFunc("GET /i18n/{lang}", langScript)
 	m.HandleFunc("GET /login", func(rw http.ResponseWriter, r *http.Request) {
 		if w.NeedsOwner(r.Context()) && lan.From(r) {
 			http.Redirect(rw, r, "/setup", http.StatusSeeOther)
 			return
 		}
-		w.render(rw, "login", map[string]any{"Title": "로그인", "Refused": r.URL.Query().Get("refused"), "Tidoly": w.TidolyHere(r), "Away": !lan.From(r)})
+		w.render(rw, r, "login", map[string]any{"Title": "로그인", "Refused": r.URL.Query().Get("refused"), "Tidoly": w.TidolyHere(r), "Away": !lan.From(r)})
 	})
 	m.HandleFunc("POST /login", w.localLogin)
 	m.HandleFunc("GET /setup", w.setup)
@@ -397,8 +447,28 @@ func (w *Web) Handler(loginStart, logout http.HandlerFunc) http.Handler {
 		rw.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
 		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		rw.Header().Set("Referrer-Policy", "same-origin")
-		m.ServeHTTP(rw, r)
+		i18n.Middleware(m).ServeHTTP(rw, r)
 	})
+}
+
+// langScript serves the words the page scripts need, as /i18n/<lang>.js; a page asks for its own language
+// with the program's version in the query, so the answer may be kept.
+func langScript(rw http.ResponseWriter, r *http.Request) {
+	lang, ok := strings.CutSuffix(r.PathValue("lang"), ".js")
+	if !ok || !i18n.Known(lang) {
+		http.NotFound(rw, r)
+		return
+	}
+	body := i18n.Script(lang, "js")
+	tag := fmt.Sprintf(`"%x"`, sha256.Sum256(body))
+	rw.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	rw.Header().Set("Cache-Control", "no-cache") // asked again on each page, answered from the cache while it stands
+	rw.Header().Set("ETag", tag)
+	if r.Header.Get("If-None-Match") == tag {
+		rw.WriteHeader(http.StatusNotModified)
+		return
+	}
+	rw.Write(body)
 }
 
 // page lets in only someone with a session; a browser without one is sent to the login page.
@@ -414,6 +484,9 @@ func (w *Web) page(next func(http.ResponseWriter, *http.Request, store.User)) ht
 			return
 		}
 		rw.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodGet { // what the server makes for this person by itself — auto albums — is named in it
+			w.Store.SetUserLang(r.Context(), user.ID, i18n.Lang(r.Context()))
+		}
 		next(rw, r, user)
 	}
 }
@@ -460,9 +533,9 @@ func (w *Web) photoRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /admin/faces", w.page(w.adminFaces))
 }
 
-func (w *Web) render(rw http.ResponseWriter, name string, data any) {
+func (w *Web) render(rw http.ResponseWriter, r *http.Request, name string, data any) {
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := pages.ExecuteTemplate(rw, name, data); err != nil {
+	if err := execute(rw, r, name, data); err != nil {
 		log.Printf("web: %s: %v", name, err)
 	}
 }
@@ -473,7 +546,7 @@ func (w *Web) fail(rw http.ResponseWriter, err error) {
 		return
 	}
 	log.Printf("web: %v", err)
-	http.Error(rw, "잠시 뒤에 다시 시도해 주세요.", http.StatusInternalServerError)
+	http.Error(rw, i18n.Tr(i18n.Korean, "잠시 뒤에 다시 시도해 주세요.")+" / Please try again in a moment.", http.StatusInternalServerError)
 }
 
 func (w *Web) timeline(rw http.ResponseWriter, r *http.Request, user store.User) {
@@ -492,7 +565,7 @@ func (w *Web) timeline(rw http.ResponseWriter, r *http.Request, user store.User)
 	}
 	list, total := make([]month, len(months)), 0
 	for i, m := range months {
-		list[i] = month{m.Key, strings.Replace(m.Key, "-", "년 ", 1) + "월", m.Count}
+		list[i] = month{m.Key, monthLabel(i18n.Lang(r.Context()), m.Key), m.Count}
 		total += m.Count
 	}
 	data := w.frame(r.Context(), user, "사진", "timeline")
@@ -505,7 +578,7 @@ func (w *Web) timeline(rw http.ResponseWriter, r *http.Request, user store.User)
 	if show == "" || show == store.ShowMine { // where my photos lie, when that is more than one place
 		data["At"], data["Where"] = at, w.wheres(r.Context(), user)
 	}
-	w.render(rw, "timeline", data)
+	w.render(rw, r, "timeline", data)
 }
 
 func (w *Web) month(rw http.ResponseWriter, r *http.Request, user store.User) {
@@ -517,7 +590,7 @@ func (w *Web) month(rw http.ResponseWriter, r *http.Request, user store.User) {
 		return
 	}
 	_, names := w.sharers(r.Context(), user)
-	w.render(rw, "days", days(cells(assets, user.ID, names), assets, time.Now()))
+	w.render(rw, r, "days", days(i18n.Lang(r.Context()), cells(assets, user.ID, names), assets, time.Now()))
 }
 
 // wheres lists the storage locations that hold photos of this person, by name, for narrowing the list to
@@ -552,7 +625,7 @@ func (w *Web) sharers(ctx context.Context, user store.User) ([]person, map[strin
 		names[c.Key] = c.Cover
 		p := person{ID: c.Key, Initial: initial(c.Cover), Name: c.Cover, Count: c.Count, Tone: tone(c.Key)}
 		if c.Key == user.ID {
-			p.Name, p.Tone = "나", -1
+			p.Name, p.Tone = i18n.T(ctx, "나"), -1
 			out = append([]person{p}, out...)
 		} else {
 			out = append(out, p)
@@ -601,7 +674,7 @@ func (w *Web) places(rw http.ResponseWriter, r *http.Request, user store.User) {
 		states += len(c.Parts)
 	}
 	data["States"] = states
-	w.render(rw, "places", data)
+	w.render(rw, r, "places", data)
 }
 
 // area is a country, a state or a city with the photos taken there.
@@ -653,14 +726,14 @@ func (w *Web) narrowed(rw http.ResponseWriter, r *http.Request, data map[string]
 	total := 0
 	list := make([]month, len(months))
 	for i, m := range months {
-		list[i] = month{m.Key, strings.Replace(m.Key, "-", "년 ", 1) + "월", m.Count}
+		list[i] = month{m.Key, monthLabel(i18n.Lang(r.Context()), m.Key), m.Count}
 		total += m.Count
 	}
 	if data["Bar"] == nil {
 		data["Bar"] = "photos"
 	}
 	data["Months"], data["Narrowed"], data["Query"], data["Total"] = list, true, "?"+query, total
-	w.render(rw, "timeline", data)
+	w.render(rw, r, "timeline", data)
 }
 
 func (w *Web) people(rw http.ResponseWriter, r *http.Request, user store.User) {
@@ -676,13 +749,13 @@ func (w *Web) people(rw http.ResponseWriter, r *http.Request, user store.User) {
 	for i, p := range found {
 		name := p.Cover // People puts the person's name here
 		if name == "" {
-			name = "이름 없음"
+			name = i18n.T(r.Context(), "이름 없음")
 		}
-		cards[i] = card{"/people/" + p.Key, "/api/people/" + p.Key + "/thumbnail", name, fmt.Sprintf("%d장", p.Count)}
+		cards[i] = card{"/people/" + p.Key, "/api/people/" + p.Key + "/thumbnail", name, i18n.T(r.Context(), "{0}장", p.Count)}
 	}
 	data := w.frame(r.Context(), user, "인물", "people")
 	data["Cards"], data["Faces"], data["Hidden"], data["Away"], data["Lone"] = cards, w.faces(r.Context()), hidden, len(away), lone
-	w.render(rw, "people", data)
+	w.render(rw, r, "people", data)
 }
 
 func (w *Web) albums(rw http.ResponseWriter, r *http.Request, user store.User) {
@@ -692,7 +765,7 @@ func (w *Web) albums(rw http.ResponseWriter, r *http.Request, user store.User) {
 		if b.CoverID != "" {
 			picture = "/api/assets/" + b.CoverID + "/thumbnail"
 		}
-		cards = append([]card{{"/albums/" + b.ID, picture, b.Name, fmt.Sprintf("%d장", b.Count)}}, cards...) // newest change first
+		cards = append([]card{{"/albums/" + b.ID, picture, b.Name, i18n.T(r.Context(), "{0}장", b.Count)}}, cards...) // newest change first
 		return nil
 	})
 	if err != nil {
@@ -700,12 +773,12 @@ func (w *Web) albums(rw http.ResponseWriter, r *http.Request, user store.User) {
 		return
 	}
 	if r.URL.Path == "/web/albums" {
-		w.render(rw, "picker", cards)
+		w.render(rw, r, "picker", cards)
 		return
 	}
 	data := w.frame(r.Context(), user, "앨범", "albums")
 	data["Cards"] = cards
-	w.render(rw, "albums", data)
+	w.render(rw, r, "albums", data)
 }
 
 // albumPicker lists the albums for choosing one to put photos into.
@@ -787,7 +860,7 @@ func (w *Web) person(rw http.ResponseWriter, r *http.Request, user store.User) {
 	}
 	name := person.Name
 	if name == "" {
-		name = "이름 없음"
+		name = i18n.T(r.Context(), "이름 없음")
 	}
 	data := w.frame(r.Context(), user, name, "people")
 	data["Person"] = &person
@@ -846,9 +919,9 @@ func (w *Web) photo(rw http.ResponseWriter, r *http.Request, user store.User) {
 			parts = append(parts, fmt.Sprintf("f/%.1f", m.FNumber))
 		}
 		if m.ExposureTime >= 1 {
-			parts = append(parts, fmt.Sprintf("%.0f초", m.ExposureTime))
+			parts = append(parts, fmt.Sprintf("%.0fs", m.ExposureTime))
 		} else if m.ExposureTime > 0 {
-			parts = append(parts, fmt.Sprintf("1/%.0f초", 1/m.ExposureTime))
+			parts = append(parts, fmt.Sprintf("1/%.0fs", 1/m.ExposureTime))
 		}
 		if m.FocalLength > 0 {
 			parts = append(parts, fmt.Sprintf("%.0fmm", m.FocalLength))
@@ -865,7 +938,7 @@ func (w *Web) photo(rw http.ResponseWriter, r *http.Request, user store.User) {
 		if asset.Meta == nil || asset.Meta.LocalTime == "" {
 			at = at.Local() // not read yet: the phone's time, shown in this machine's zone
 		}
-		when = at.Format("2006년 1월 2일") + " (" + weekdays[at.Weekday()] + ") " + at.Format("15:04")
+		when = i18n.Day(i18n.Lang(ctx), at) + " " + at.Format("15:04")
 	}
 	if !mine {
 		place = "" // the places are of one's own photos; there is nothing of this one to go to
@@ -883,7 +956,7 @@ func (w *Web) photo(rw http.ResponseWriter, r *http.Request, user store.User) {
 	}
 	people, _ := w.Store.PeopleIn(ctx, user.ID, asset.ID) // none for someone else's photo
 	albums, _ := w.Store.AlbumsWith(ctx, user.ID, asset.ID)
-	w.render(rw, "photo", map[string]any{"Asset": asset, "When": when, "Where": where, "Place": place, "Camera": camera,
+	w.render(rw, r, "photo", map[string]any{"Asset": asset, "When": when, "Where": where, "Place": place, "Camera": camera,
 		"Shot": shot, "Shape": shape, "Size": bytesText(asset.Size), "People": people, "Albums": albums, "Mine": mine, "By": by, "Full": full})
 }
 
@@ -942,10 +1015,10 @@ func (w *Web) trash(rw http.ResponseWriter, r *http.Request, user store.User) {
 	all := cells(assets, user.ID, nil)
 	var groups []day
 	for i, a := range assets {
-		label := "곧 완전히 지워집니다"
+		label := i18n.T(r.Context(), "곧 완전히 지워집니다")
 		if at, err := time.Parse(time.RFC3339Nano, a.DeletedAt); err == nil {
 			if left := int(time.Until(at.AddDate(0, 0, w.Days)).Hours() / 24); left >= 1 {
-				label = fmt.Sprintf("%d일 뒤 완전히 지워집니다", left)
+				label = i18n.T(r.Context(), "{0}일 뒤 완전히 지워집니다", left)
 			}
 		}
 		if n := len(groups); n == 0 || groups[n-1].Label != label {
@@ -956,7 +1029,7 @@ func (w *Web) trash(rw http.ResponseWriter, r *http.Request, user store.User) {
 	data := w.frame(r.Context(), user, "휴지통", "trash")
 	data["Groups"], data["Count"], data["Days"], data["Bar"] = groups, len(assets), w.Days, "trash"
 	data["TrashTabs"] = w.TrashTabsFor(r.Context(), user, "/trash")
-	w.render(rw, "trash", data)
+	w.render(rw, r, "trash", data)
 }
 
 // trashAct brings everything back, or — when the form says so — deletes it all for good.
@@ -977,7 +1050,7 @@ func (w *Web) trashAct(rw http.ResponseWriter, r *http.Request, user store.User)
 var jobNames = map[string]string{"metadata": "사진 정보 읽기", "thumbnail": "작은 그림 만들기", "place": "장소 이름 붙이기", "face": "얼굴 찾기", "coupon": "쿠폰 찾기"}
 
 // jobsLeft is what is still to be done in the background, and the work going on now: "얼굴 찾기 · 장소 이름 붙이기".
-func jobsLeft(reports []store.JobReport) (left int, now string) {
+func jobsLeft(lang string, reports []store.JobReport) (left int, now string) {
 	var doing []string
 	for _, kind := range []string{"metadata", "thumbnail", "place", "face", "coupon"} {
 		for _, rep := range reports {
@@ -986,7 +1059,7 @@ func jobsLeft(reports []store.JobReport) (left int, now string) {
 			}
 			left += rep.Count
 			if rep.State == "running" {
-				doing = append(doing, jobNames[kind])
+				doing = append(doing, i18n.Tr(lang, jobNames[kind]))
 			}
 		}
 	}
@@ -1011,7 +1084,7 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request, user store.User) {
 	}
 	var jobs []row
 	for _, kind := range []string{"metadata", "thumbnail", "place", "face", "coupon"} {
-		line := row{Name: jobNames[kind]}
+		line := row{Name: i18n.T(ctx, jobNames[kind])}
 		for _, rep := range reports {
 			if rep.Kind != kind {
 				continue
@@ -1028,22 +1101,22 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request, user store.User) {
 			}
 		}
 		line.Max, line.Value = line.Queued+line.Running+line.Done+line.Failed, line.Done+line.Failed
-		line.Progress = progressText(int64(line.Value), int64(line.Max))
+		line.Progress = progressText(i18n.Lang(ctx), int64(line.Value), int64(line.Max))
 		if kind != "face" || w.faces(r.Context()) == "on" {
 			jobs = append(jobs, line)
 		}
 	}
 	for i := range failures {
-		failures[i].Kind = jobNames[failures[i].Kind]
+		failures[i].Kind = i18n.T(ctx, jobNames[failures[i].Kind])
 	}
 	data := w.frame(r.Context(), user, "상태", "status")
-	left, now := jobsLeft(reports)
+	left, now := jobsLeft(i18n.Lang(ctx), reports)
 	for k, v := range map[string]any{"Addr": w.addresses(r.Context()), "Invite": w.invite(r.Context(), ""), "Files": files, "Size": bytesText(bytes), "Jobs": jobs, "Failures": failures,
 		"Left": left, "LeftText": countText(int64(left)), "Now": now,
 		"LocationOff": camera >= 10 && located == 0, "Camera": camera} {
 		data[k] = v
 	}
-	w.render(rw, "status", data)
+	w.render(rw, r, "status", data)
 }
 
 // ── for the owner of the server ─────────────────────────────────────────────────────────────────────────────
@@ -1112,13 +1185,13 @@ func (w *Web) placesFor(ctx context.Context, user store.User) (places, folders [
 			p.Running = state.Running
 			switch {
 			case state.Running && !state.Counted:
-				p.State = fmt.Sprintf("파일 세는 중 — %s개", countText(state.Total))
+				p.State = i18n.T(ctx, "파일 세는 중 — {0}개", countText(state.Total))
 			case state.Running:
-				p.State = "훑는 중 — " + progressText(state.Seen, state.Total)
+				p.State = i18n.T(ctx, "훑는 중 — {0}", progressText(i18n.Lang(ctx), state.Seen, state.Total))
 			case state.Failure != "":
-				p.State = "훑지 못했습니다. 디스크가 연결되어 있는지 확인해 주세요"
+				p.State = i18n.T(ctx, "훑지 못했습니다. 디스크가 연결되어 있는지 확인해 주세요")
 			default:
-				p.State = fmt.Sprintf("%d개 봄 · 새로 %d · 이미 있던 사진 %d · 사라짐 %d", state.Seen, state.Added, state.Same, state.Gone)
+				p.State = i18n.T(ctx, "{0}개 봄 · 새로 {1} · 이미 있던 사진 {2} · 사라짐 {3}", state.Seen, state.Added, state.Same, state.Gone)
 			}
 		}
 		folders = append(folders, p)
@@ -1146,7 +1219,7 @@ func (w *Web) adminPage(rw http.ResponseWriter, r *http.Request, user store.User
 	accounts := make([]account, len(users))
 	for i, u := range users {
 		a := account{ID: u.ID, Name: u.Name, Email: u.Email, Location: u.Location, Tone: tone(u.ID), Invite: w.invite(ctx, u.Email),
-			Came: came(u), Blocked: u.Blocked, Admin: u.IsAdmin}
+			Came: came(i18n.Lang(ctx), u), Blocked: u.Blocked, Admin: u.IsAdmin}
 		if w.RemoveUser != nil && !u.IsAdmin && w.UserHolds != nil {
 			a.Holds = w.UserHolds(ctx, u.ID)
 		}
@@ -1175,14 +1248,14 @@ func (w *Web) adminPage(rw http.ResponseWriter, r *http.Request, user store.User
 	}
 	data["Moved"] = r.URL.Query().Get("moved") // a place was just added and made the one new photos go to
 	if reports, err := w.Store.JobReports(ctx); err == nil {
-		if left, now := jobsLeft(reports); left > 0 {
+		if left, now := jobsLeft(i18n.Lang(ctx), reports); left > 0 {
 			data["Left"], data["Now"] = countText(int64(left)), now
 		}
 	}
 	if w.Update != nil {
 		data["Newer"], data["Updating"], data["ByButton"] = w.Update.Newer(), w.Update.State(), w.Update.ByButton()
 	}
-	data["Away"], data["AwayFolders"] = !lan.From(r), awayFolders
+	data["Away"], data["AwayFolders"] = !lan.From(r), i18n.T(ctx, awayFolders)
 	data["CouponDays"], data["CouponsOn"], data["Faces"] = w.CouponDays, w.Store.CouponsOn(r.Context()), w.faces(r.Context())
 	data["ScreenshotsOn"] = w.ScreenshotsOn != nil && w.ScreenshotsOn(r.Context())
 	usable := 0
@@ -1195,11 +1268,11 @@ func (w *Web) adminPage(rw http.ResponseWriter, r *http.Request, user store.User
 	if w.Backup != nil {
 		data["BackupOn"], data["BackupTo"], data["BackupRunning"] = true, w.Backup.Place(ctx), w.Backup.Running()
 		if last := w.Backup.Last(ctx); last != nil {
-			data["BackupLast"] = backupLine{When: last.At.Local().Format("1월 2일 15:04"), Size: bytesText(last.Bytes), Copied: last.Copied, Problem: last.Problem}
+			data["BackupLast"] = backupLine{When: shortTime(i18n.Lang(ctx), last.At.Local()), Size: bytesText(last.Bytes), Copied: last.Copied, Problem: last.Problem}
 		}
 	}
 	rw.WriteHeader(status)
-	w.render(rw, "admin", data)
+	w.render(rw, r, "admin", data)
 }
 
 // adminAddLocation makes a folder a place for photos.
@@ -1209,14 +1282,14 @@ func (w *Web) adminAddLocation(rw http.ResponseWriter, r *http.Request, user sto
 		return
 	}
 	if !lan.From(r) {
-		w.adminPage(rw, r, user, awayFolders, http.StatusForbidden)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), awayFolders), http.StatusForbidden)
 		return
 	}
 	dir := strings.TrimSpace(r.FormValue("path"))
 	// a new folder to make inside the chosen one: a plain name, never a way out of it
 	if name := strings.TrimSpace(r.FormValue("name")); name != "" && dir != "" {
 		if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
-			w.adminPage(rw, r, user, "새 폴더 이름에는 / 와 \\ 를 쓸 수 없습니다: "+name, http.StatusBadRequest)
+			w.adminPage(rw, r, user, i18n.T(r.Context(), "새 폴더 이름에는 / 와 \\ 를 쓸 수 없습니다: {0}", name), http.StatusBadRequest)
 			return
 		}
 		dir = filepath.Join(dir, name)
@@ -1224,9 +1297,9 @@ func (w *Web) adminAddLocation(rw http.ResponseWriter, r *http.Request, user sto
 	id, err := w.AddLocation(r.Context(), dir)
 	if err != nil {
 		log.Printf("web: storage location %q: %v", dir, err)
-		problem := "이 폴더는 쓸 수 없습니다. 전체 경로인지, 디스크가 연결되어 있고 쓸 수 있는지 확인해 주세요: " + dir
+		problem := i18n.T(r.Context(), "이 폴더는 쓸 수 없습니다. 전체 경로인지, 디스크가 연결되어 있고 쓸 수 있는지 확인해 주세요: {0}", dir)
 		if strings.Contains(err.Error(), "same disk as ") {
-			problem = "이미 사진을 두는 위치(" + strings.SplitN(err.Error(), "same disk as ", 2)[1] + ")와 같은 디스크입니다 — 위치를 더해도 용량이 늘지 않습니다. 다른 디스크(외장 디스크 등)의 폴더를 골라 주세요."
+			problem = i18n.T(r.Context(), "이미 사진을 두는 위치({0})와 같은 디스크입니다 — 위치를 더해도 용량이 늘지 않습니다. 다른 디스크(외장 디스크 등)의 폴더를 골라 주세요.", strings.SplitN(err.Error(), "same disk as ", 2)[1])
 		}
 		w.adminPage(rw, r, user, problem, http.StatusBadRequest)
 		return
@@ -1275,7 +1348,7 @@ type drive struct {
 // startup disk and the disks in /Volumes (not the startup disk's other volumes — system, recovery — nor
 // its alias there); on Linux the root and the disks under /mnt and /media. Choosing a folder starts here,
 // then goes down into one (operator, 2026-10-15).
-func drives() []drive {
+func drives(lang string) []drive {
 	var out []drive
 	add := func(dir string) {
 		info, err := os.Stat(dir)
@@ -1285,7 +1358,7 @@ func drives() []drive {
 		d := drive{folder{Name: dir, Path: dir}, -1}
 		if _, free, ok := disk.Space(dir); ok {
 			d.free = free
-			d.Name += " · " + bytesText(free) + " 남음"
+			d.Name += " · " + i18n.Tr(lang, "{0} 남음", bytesText(free))
 		}
 		out = append(out, d)
 	}
@@ -1364,7 +1437,7 @@ func diskMounts(mounts string) []string {
 // none is known. The setup offers it first when it has more room than the home folder's disk.
 func Roomiest() (string, int64) {
 	best, most := "", int64(-1)
-	for _, d := range drives() {
+	for _, d := range drives(i18n.Korean) {
 		if d.free > most && disk.Writable(d.Path) {
 			best, most = d.Path, d.free
 		}
@@ -1401,11 +1474,11 @@ func (w *Web) adminFolders(rw http.ResponseWriter, r *http.Request, user store.U
 		return
 	}
 	if !lan.From(r) {
-		http.Error(rw, awayFolders, http.StatusForbidden) // the page hides the buttons; this is the lock
+		http.Error(rw, i18n.T(r.Context(), awayFolders), http.StatusForbidden) // the page hides the buttons; this is the lock
 		return
 	}
 	at := r.URL.Query().Get("at")
-	look, err := lookIn(at)
+	look, err := lookIn(i18n.Lang(r.Context()), at)
 	if err != nil {
 		http.Error(rw, "", http.StatusBadRequest)
 		return
@@ -1431,7 +1504,7 @@ func (w *Web) adminFolders(rw http.ResponseWriter, r *http.Request, user store.U
 		}
 		if look.At == "" {
 			var free []folder
-			for _, v := range roomy(drives()) {
+			for _, v := range roomy(drives(i18n.Lang(r.Context()))) {
 				if !used(v.Path) {
 					free = append(free, v)
 				}
@@ -1441,7 +1514,7 @@ func (w *Web) adminFolders(rw http.ResponseWriter, r *http.Request, user store.U
 			data["Used"] = used(look.At) // reached by going up: say so rather than take it
 		}
 	}
-	w.render(rw, "folders", data)
+	w.render(rw, r, "folders", data)
 }
 
 // photoPlaces are the folders photos are put in: the data folder and the places added to it.
@@ -1467,11 +1540,11 @@ const awayFolders = "이 PC 의 폴더를 고르는 것은 집 안에서만 됩�
 
 // lookIn lists the folders inside one folder of this machine; with none named, where to start from: the
 // drives, each with its free space.
-func lookIn(at string) (look, error) {
+func lookIn(lang, at string) (look, error) {
 	var dirs []folder
 	up := ""
 	if at == "" {
-		dirs = folders(drives())
+		dirs = folders(drives(lang))
 	} else {
 		at = filepath.Clean(at)
 		if !filepath.IsAbs(at) {
@@ -1531,7 +1604,7 @@ func (w *Web) adminImport(rw http.ResponseWriter, r *http.Request, user store.Us
 		return
 	}
 	if !lan.From(r) {
-		w.adminPage(rw, r, user, awayFolders, http.StatusForbidden)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), awayFolders), http.StatusForbidden)
 		return
 	}
 	dir, owner := strings.TrimSpace(r.FormValue("path")), r.FormValue("user")
@@ -1540,9 +1613,9 @@ func (w *Web) adminImport(rw http.ResponseWriter, r *http.Request, user store.Us
 	}
 	if _, err := w.AddFolder(r.Context(), dir, owner); err != nil {
 		log.Printf("web: folder %q: %v", dir, err)
-		problem := "이 폴더는 등록할 수 없습니다. 폴더가 있는지, 이미 쓰고 있는 위치와 겹치지 않는지 확인해 주세요: " + dir
+		problem := i18n.T(r.Context(), "이 폴더는 등록할 수 없습니다. 폴더가 있는지, 이미 쓰고 있는 위치와 겹치지 않는지 확인해 주세요: {0}", dir)
 		if strings.Contains(err.Error(), "a system folder") {
-			problem = "시스템 · 프로그램 폴더나 그 위(디스크 맨 위 · 홈 폴더)는 등록할 수 없습니다 — 브라우저 캐시 · 아이콘 같은 것까지 사진으로 들어옵니다. 사진이 든 폴더를 골라 주세요: " + dir
+			problem = i18n.T(r.Context(), "시스템 · 프로그램 폴더나 그 위(디스크 맨 위 · 홈 폴더)는 등록할 수 없습니다 — 브라우저 캐시 · 아이콘 같은 것까지 사진으로 들어옵니다. 사진이 든 폴더를 골라 주세요: {0}", dir)
 		}
 		if back(r) == "/start/folders" {
 			w.startFoldersPage(rw, r, user, problem, http.StatusBadRequest)
@@ -1572,7 +1645,7 @@ func (w *Web) adminImportAct(rw http.ResponseWriter, r *http.Request, user store
 	}
 	if err != nil {
 		log.Printf("web: remove folder %s: %v", id, err)
-		w.adminPage(rw, r, user, "지금은 할 수 없습니다. 훑는 중이면 끝난 뒤에 다시 해 주세요.", http.StatusConflict)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "지금은 할 수 없습니다. 훑는 중이면 끝난 뒤에 다시 해 주세요."), http.StatusConflict)
 		return
 	}
 	http.Redirect(rw, r, "/admin", http.StatusSeeOther)
@@ -1636,7 +1709,7 @@ func (w *Web) localLogin(rw http.ResponseWriter, r *http.Request) {
 			status = http.StatusForbidden
 		}
 		rw.WriteHeader(status)
-		w.render(rw, "login", map[string]any{"Title": "로그인", "Tidoly": w.TidolyHere(r), "Away": !lan.From(r), "Email": email, "Problem": loginProblem(err)})
+		w.render(rw, r, "login", map[string]any{"Title": "로그인", "Tidoly": w.TidolyHere(r), "Away": !lan.From(r), "Email": email, "Problem": i18n.T(r.Context(), loginProblem(err))})
 		return
 	}
 	http.Redirect(rw, r, "/", http.StatusSeeOther)
@@ -1658,7 +1731,7 @@ func (w *Web) help(rw http.ResponseWriter, r *http.Request, user store.User) {
 	data["Addr"], data["Data"], data["Invite"] = w.addresses(r.Context()), w.Dir, w.invite(r.Context(), "")
 	data["Admin"], data["Faces"], data["Contact"] = user.IsAdmin, w.faces(r.Context()), w.Contact
 	data["System"] = runtime.GOOS
-	w.render(rw, "help", data)
+	w.render(rw, r, "help", data)
 }
 
 // ownPassword lets a person change their password — one the owner gave them, say.
@@ -1668,12 +1741,12 @@ func (w *Web) ownPassword(rw http.ResponseWriter, r *http.Request, user store.Us
 		next := r.FormValue("password")
 		switch {
 		case next != r.FormValue("again"):
-			data["Problem"] = "새 비밀번호 두 칸이 서로 다릅니다."
+			data["Problem"] = i18n.T(r.Context(), "새 비밀번호 두 칸이 서로 다릅니다.")
 		case len(next) < 4:
-			data["Problem"] = "새 비밀번호는 네 글자 이상이어야 합니다."
+			data["Problem"] = i18n.T(r.Context(), "새 비밀번호는 네 글자 이상이어야 합니다.")
 		default:
 			if err := w.ChangePassword(r.Context(), user.Email, r.FormValue("current"), next); err != nil {
-				data["Problem"] = "지금 비밀번호가 맞지 않습니다. 여러 번 틀리면 1분 기다려야 합니다."
+				data["Problem"] = i18n.T(r.Context(), "지금 비밀번호가 맞지 않습니다. 여러 번 틀리면 1분 기다려야 합니다.")
 			} else {
 				data["Done"] = true
 			}
@@ -1682,7 +1755,7 @@ func (w *Web) ownPassword(rw http.ResponseWriter, r *http.Request, user store.Us
 			rw.WriteHeader(http.StatusBadRequest)
 		}
 	}
-	w.render(rw, "password", data)
+	w.render(rw, r, "password", data)
 }
 
 // outside is the setup's step for reaching this server from outside the house: through tidoly's tunnel, or
@@ -1727,17 +1800,17 @@ func (w *Web) stepLink(name string) string {
 }
 
 // next is the step after the one named, as its button says it: where it is and its name.
-func (w *Web) next(name string) map[string]string {
+func (w *Web) next(name string) map[string]any {
 	names := w.stepNames()
 	i := slices.Index(names, name)
 	if i < 0 || i+1 >= len(names) {
-		return map[string]string{"Link": "/", "Name": "설정 완료"}
+		return map[string]any{"Link": "/", "Last": true}
 	}
-	return map[string]string{"Link": w.stepLink(names[i+1]), "Name": "다음: " + names[i+1]}
+	return map[string]any{"Link": w.stepLink(names[i+1]), "Name": names[i+1]}
 }
 
 func (w *Web) startScreen(rw http.ResponseWriter, r *http.Request, user store.User) {
-	w.render(rw, "start-screen", map[string]any{"Title": "화면", "Steps": w.stepsOn("화면"), "Next": w.next("화면")})
+	w.render(rw, r, "start-screen", map[string]any{"Title": "화면", "Steps": w.stepsOn("화면"), "Next": w.next("화면")})
 }
 
 // startSpace is the space's own first step (Space.Start), in a build without photos.
@@ -1747,7 +1820,7 @@ func (w *Web) startSpace(rw http.ResponseWriter, r *http.Request, user store.Use
 		return
 	}
 	name := w.Spaces[0].Start
-	w.render(rw, "start-space", map[string]any{"Title": name, "Steps": w.stepsOn(name), "Next": w.next(name), "Name": name,
+	w.render(rw, r, "start-space", map[string]any{"Title": name, "Steps": w.stepsOn(name), "Next": w.next(name), "Name": name,
 		"Away": !lan.From(r), "User": user})
 }
 
@@ -1766,8 +1839,8 @@ func (w *Web) startFoldersPage(rw http.ResponseWriter, r *http.Request, user sto
 		return
 	}
 	rw.WriteHeader(status)
-	w.render(rw, "start-folders", map[string]any{"Title": "기존 사진", "Steps": stepsAt(5), "Folders": folders, "Problem": problem,
-		"Away": !lan.From(r), "AwayFolders": awayFolders})
+	w.render(rw, r, "start-folders", map[string]any{"Title": "기존 사진", "Steps": stepsAt(5), "Folders": folders, "Problem": problem,
+		"Away": !lan.From(r), "AwayFolders": i18n.T(r.Context(), awayFolders)})
 }
 
 func (w *Web) startAuto(rw http.ResponseWriter, r *http.Request, user store.User) {
@@ -1775,7 +1848,7 @@ func (w *Web) startAuto(rw http.ResponseWriter, r *http.Request, user store.User
 		http.Redirect(rw, r, "/", http.StatusSeeOther)
 		return
 	}
-	w.render(rw, "start-auto", map[string]any{"Title": "자동 정리", "Steps": stepsAt(6),
+	w.render(rw, r, "start-auto", map[string]any{"Title": "자동 정리", "Steps": stepsAt(6),
 		"Faces": w.faces(r.Context()), "CouponsOn": w.Store.CouponsOn(r.Context()), "CouponDays": w.CouponDays,
 		"ScreenshotsOn": w.ScreenshotsOn != nil && w.ScreenshotsOn(r.Context())})
 }
@@ -1791,13 +1864,13 @@ func back(r *http.Request) string {
 }
 
 func (w *Web) outside(rw http.ResponseWriter, r *http.Request, user store.User) {
-	w.render(rw, "outside", map[string]any{"Title": "연결 설정", "Steps": w.stepsOn("연결 설정"), "Next": w.next("연결 설정"), "Outside": w.Outside(r.Context()), "VPN": w.vpnState(r.Context()), "First": true, "Away": !lan.From(r), "User": user})
+	w.render(rw, r, "outside", map[string]any{"Title": "연결 설정", "Steps": w.stepsOn("연결 설정"), "Next": w.next("연결 설정"), "Outside": w.Outside(r.Context()), "VPN": w.vpnState(r.Context()), "First": true, "Away": !lan.From(r), "User": user})
 }
 
 // welcome is the last step of the setup: how to join the phone, with the address as a QR code.
 func (w *Web) welcome(rw http.ResponseWriter, r *http.Request, user store.User) {
 	last := w.stepNames()[len(w.stepNames())-1]
-	w.render(rw, "welcome", map[string]any{"Title": last, "Steps": w.stepsOn(last), "Addr": w.addresses(r.Context()), "Data": w.Dir, "Invite": w.invite(r.Context(), ""), "Alone": w.Alone})
+	w.render(rw, r, "welcome", map[string]any{"Title": last, "Steps": w.stepsOn(last), "Addr": w.addresses(r.Context()), "Data": w.Dir, "Invite": w.invite(r.Context(), ""), "Alone": w.Alone})
 }
 
 // events tells an open page, as server-sent events, that this person's photos changed — a phone's upload
@@ -1856,22 +1929,22 @@ func (w *Web) invite(ctx context.Context, email string) string {
 	if w.Alone { // nothing to install: the address to open, and the address to log in with at home
 		a := w.addresses(ctx)
 		if a.Outside != "" {
-			return fmt.Sprintf("tidoly stow %s 주소: %s\n구글 계정으로 로그인합니다(Login with tidoly).", w.Edition, a.Outside)
+			return i18n.T(ctx, "tidoly stow {0} 주소: {1}\n구글 계정으로 로그인합니다(Login with tidoly).", w.Edition, a.Outside)
 		}
-		text := fmt.Sprintf("tidoly stow %s 주소(집 와이파이에서): %s", w.Edition, w.Address)
+		text := i18n.T(ctx, "tidoly stow {0} 주소(집 와이파이에서): {1}", w.Edition, w.Address)
 		if email != "" {
-			text += "\n로그인 주소: " + email + " — 비밀번호는 따로 받으세요."
+			text += "\n" + i18n.T(ctx, "로그인 주소: {0} — 비밀번호는 따로 받으세요.", email)
 		}
 		return text
 	}
 	if a := w.addresses(ctx); a.Outside != "" {
-		return install.Invite(a.Outside, "", true)
+		return install.Invite(i18n.Lang(ctx), a.Outside, "", true)
 	}
-	return install.Invite(w.Address, email, false)
+	return install.Invite(i18n.Lang(ctx), w.Address, email, false)
 }
 
 func (w *Web) phone(rw http.ResponseWriter, r *http.Request) {
-	w.render(rw, "phone", map[string]any{"Title": "폰 연결", "Addr": w.addresses(r.Context())})
+	w.render(rw, r, "phone", map[string]any{"Title": "폰 연결", "Addr": w.addresses(r.Context())})
 }
 
 func (w *Web) welcomeQR(rw http.ResponseWriter, r *http.Request, user store.User) {
@@ -1903,9 +1976,9 @@ func (w *Web) setup(rw http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"Title": "처음 설정", "Name": r.FormValue("name"), "Email": r.FormValue("email"), "Steps": w.stepsOn("첫 계정")}
 	if r.Method == http.MethodPost {
 		if r.FormValue("password") != r.FormValue("again") {
-			data["Problem"] = "비밀번호 두 칸이 서로 다릅니다."
+			data["Problem"] = i18n.T(r.Context(), "비밀번호 두 칸이 서로 다릅니다.")
 		} else if _, err := w.AddUser(r.Context(), r.FormValue("name"), r.FormValue("email"), r.FormValue("password")); err != nil {
-			data["Problem"] = "로그인 주소는 메일 주소여야 하고, 비밀번호는 네 글자 이상이어야 합니다."
+			data["Problem"] = i18n.T(r.Context(), "로그인 주소는 메일 주소여야 하고, 비밀번호는 네 글자 이상이어야 합니다.")
 		} else {
 			if err := w.LocalLogin(rw, r, r.FormValue("email"), r.FormValue("password")); err != nil {
 				w.fail(rw, err)
@@ -1916,7 +1989,7 @@ func (w *Web) setup(rw http.ResponseWriter, r *http.Request) {
 		}
 		rw.WriteHeader(http.StatusBadRequest)
 	}
-	w.render(rw, "setup", data)
+	w.render(rw, r, "setup", data)
 }
 
 // adminUsers makes an account for someone, or gives someone a new password.
@@ -1932,10 +2005,10 @@ func (w *Web) adminUsers(rw http.ResponseWriter, r *http.Request, user store.Use
 		_, err = w.AddUser(r.Context(), r.FormValue("name"), r.FormValue("email"), r.FormValue("password"))
 	}
 	if err != nil {
-		problem := "로그인 주소는 메일 주소여야 하고, 비밀번호는 네 글자 이상이어야 합니다."
+		problem := i18n.T(r.Context(), "로그인 주소는 메일 주소여야 하고, 비밀번호는 네 글자 이상이어야 합니다.")
 		var full store.NoSeat
 		if strings.Contains(err.Error(), "already") {
-			problem = "그 주소로는 이미 계정이 있습니다."
+			problem = i18n.T(r.Context(), "그 주소로는 이미 계정이 있습니다.")
 		} else if errors.As(err, &full) {
 			problem = full.Why
 		}
@@ -1948,7 +2021,7 @@ func (w *Web) adminUsers(rw http.ResponseWriter, r *http.Request, user store.Use
 // ── the link to tidoly ──────────────────────────────────────────────────────────────────────────────────────
 
 // came says when a person first came in, and how.
-func came(u store.User) string {
+func came(lang string, u store.User) string {
 	day := func(t string) string {
 		if at, err := time.Parse("2006-01-02T15:04:05.000Z", t); err == nil {
 			return at.Local().Format("2006-01-02")
@@ -1957,15 +2030,15 @@ func came(u store.User) string {
 	}
 	var parts []string
 	if u.HomeAt != "" {
-		parts = append(parts, "집 안 "+day(u.HomeAt))
+		parts = append(parts, i18n.Tr(lang, "집 안 {0}", day(u.HomeAt)))
 	}
 	if u.TidolyAt != "" {
 		parts = append(parts, "tidoly "+day(u.TidolyAt))
 	}
 	if len(parts) == 0 {
-		return "아직 들어온 적 없음"
+		return i18n.Tr(lang, "아직 들어온 적 없음")
 	}
-	return "처음 들어옴: " + strings.Join(parts, " · ")
+	return i18n.Tr(lang, "처음 들어옴: {0}", strings.Join(parts, " · "))
 }
 
 // adminConnect sends the owner to tidoly to connect this server. It is done at home: tidoly sends the answer
@@ -1976,7 +2049,7 @@ func (w *Web) adminConnect(rw http.ResponseWriter, r *http.Request, user store.U
 		return
 	}
 	if !lan.From(r) && w.Outside(r.Context()).Host == "" {
-		w.adminPage(rw, r, user, "tidoly 연결은 집 안에서 합니다 — 이 PC 와 같은 와이파이에서 열어 주세요.", http.StatusForbidden)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "tidoly 연결은 집 안에서 합니다 — 이 PC 와 같은 와이파이에서 열어 주세요."), http.StatusForbidden)
 		return
 	}
 	if back(r) == "/outside" { // started from the first steps: come back there
@@ -1997,7 +2070,7 @@ func (w *Web) adminConnectBack(rw http.ResponseWriter, r *http.Request, user sto
 	}
 	if err := w.ConnectBack(rw, r); err != nil {
 		log.Printf("web: connecting to tidoly: %v", err)
-		w.adminPage(rw, r, user, "tidoly 에 연결하지 못했습니다. 다시 해 주세요.", http.StatusBadGateway)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "tidoly 에 연결하지 못했습니다. 다시 해 주세요."), http.StatusBadGateway)
 		return
 	}
 	http.Redirect(rw, r, to, http.StatusSeeOther)
@@ -2014,11 +2087,11 @@ func (w *Web) adminRemoveUser(rw http.ResponseWriter, r *http.Request, user stor
 		to = r.FormValue("pick")
 	}
 	if id == user.ID || to == id || to == "" {
-		w.adminPage(rw, r, user, "그렇게는 지울 수 없습니다.", http.StatusBadRequest)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "그렇게는 지울 수 없습니다."), http.StatusBadRequest)
 		return
 	}
 	if err := w.RemoveUser(r.Context(), user, id, to); err != nil {
-		w.adminPage(rw, r, user, "계정을 지우지 못했습니다: "+err.Error(), http.StatusBadRequest)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "계정을 지우지 못했습니다: {0}", i18n.Of(err)), http.StatusBadRequest)
 		return
 	}
 	http.Redirect(rw, r, "/admin#users", http.StatusSeeOther)
