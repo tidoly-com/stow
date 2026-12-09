@@ -489,6 +489,41 @@ func TestCutUploadLeavesNothing(t *testing.T) {
 	}
 }
 
+// The app's deleteSyncAck (DELETE /sync/ack) forgets checkpoints, by type or all of them; a 404 there stops
+// the app's remote sync and leaves its timeline empty.
+func TestSyncAckDeleteStartsTypesOver(t *testing.T) {
+	e := start(t, t.TempDir(), newKey(t))
+	token := e.login("owner@example.com", "owner")
+	e.upload(token, "a.jpg", []byte("a"))
+	e.upload(token, "b.jpg", []byte("b"))
+	e.ackAll(token, e.sync(token))
+	if lines := e.sync(token); count(lines, "AssetV2") != 0 {
+		t.Fatalf("after ack: %d assets", count(lines, "AssetV2"))
+	}
+	if status, body := e.call("GET", "/api/sync/ack", token, nil); status != 200 || !strings.Contains(string(body), `"AssetV2|`) {
+		t.Fatalf("get acks: %d %s", status, body)
+	}
+	if status, _ := e.call("DELETE", "/api/sync/ack", token, map[string]any{"types": []string{"AssetV2"}}); status != 204 {
+		t.Fatalf("delete acks by type: %d", status)
+	}
+	lines := e.sync(token)
+	if count(lines, "AssetV2") != 2 || count(lines, "AuthUserV2") != 0 {
+		t.Fatalf("after deleting AssetV2: %d assets, %d users", count(lines, "AssetV2"), count(lines, "AuthUserV2"))
+	}
+	e.ackAll(token, lines)
+	if status, _ := e.call("DELETE", "/api/sync/ack", token, map[string]any{}); status != 204 {
+		t.Fatalf("delete all acks: %d", status)
+	}
+	if lines := e.sync(token); count(lines, "AssetV2") != 2 || count(lines, "AuthUserV2") != 1 {
+		t.Fatalf("after deleting all: %d assets, %d users", count(lines, "AssetV2"), count(lines, "AuthUserV2"))
+	}
+	res := e.do("DELETE", "/api/sync/ack", token, nil, "")
+	res.Body.Close()
+	if res.StatusCode != 204 {
+		t.Fatalf("delete with no body: %d", res.StatusCode)
+	}
+}
+
 func TestSyncSendsOnlyWhatIsNew(t *testing.T) {
 	e := start(t, t.TempDir(), newKey(t))
 	token := e.login("owner@example.com", "owner")

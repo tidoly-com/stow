@@ -774,6 +774,17 @@ func (s *Store) SetAck(ctx context.Context, token, kind string, seq int64) error
 	return err
 }
 
+// DeleteAcks forgets this session's checkpoints for the given kinds, so the next stream sends those records
+// again from the start.
+func (s *Store) DeleteAcks(ctx context.Context, token string, kinds []string) error {
+	for _, kind := range kinds {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM sync_acks WHERE token_hash = ? AND type = ?`, hashToken(token), kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) ResetAcks(ctx context.Context, token string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sync_acks WHERE token_hash = ?`, hashToken(token))
 	return err
