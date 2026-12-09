@@ -918,3 +918,44 @@ func (s *Server) syncAck(w http.ResponseWriter, r *http.Request, sess session) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// syncAcks lists this session's checkpoints as the app's SyncAckDto: [{type, ack}].
+func (s *Server) syncAcks(w http.ResponseWriter, r *http.Request, sess session) {
+	acks, err := s.store.Acks(r.Context(), sess.token)
+	if err != nil {
+		writeError(w, 500, "Internal error")
+		return
+	}
+	out := []map[string]any{}
+	for kind, seq := range acks {
+		out = append(out, map[string]any{"type": kind, "ack": kind + "|" + strconv.FormatInt(seq, 10)})
+	}
+	writeJSON(w, 200, out)
+}
+
+// syncAckDelete is the app's deleteSyncAck: it forgets the checkpoints of the listed types, or of every type
+// when none are listed, so the next stream sends those records again. Newer apps call it during remote sync;
+// without it they stop with a 404 and the timeline stays empty.
+func (s *Server) syncAckDelete(w http.ResponseWriter, r *http.Request, sess session) {
+	var req struct {
+		Types []string `json:"types"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil && err != io.EOF {
+			writeError(w, 400, "Bad request")
+			return
+		}
+	}
+	var err error
+	if req.Types == nil {
+		err = s.store.ResetAcks(r.Context(), sess.token)
+	} else {
+		err = s.store.DeleteAcks(r.Context(), sess.token, req.Types)
+	}
+	if err != nil {
+		log.Printf("sync ack delete: %v", err)
+		writeError(w, 500, "Internal error")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
