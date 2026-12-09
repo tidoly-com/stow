@@ -14,7 +14,7 @@ import (
 // installer and the uninstaller read it too.
 func languageFile() string { return filepath.Join(settingsDir(), "language") }
 
-// languageMenu is the menu's 언어 · Language: this computer's language, or one the program speaks. The
+// languageMenu is the menu's 언어: this computer's language, or one the program speaks. The
 // choice goes for the menu, the messages and the window, which opens anew in it.
 type languages struct {
 	top     *systray.MenuItem
@@ -61,7 +61,7 @@ func (l *languages) chosen() string {
 
 // show writes the menu's own lines in the language now in use and ticks the one chosen.
 func (l *languages) show() {
-	l.top.SetTitle(tr("언어") + " · Language")
+	l.top.SetTitle(tr("언어"))
 	l.choices[""].SetTitle(tr("이 PC 의 언어"))
 	now := l.chosen()
 	for lang, item := range l.choices {
