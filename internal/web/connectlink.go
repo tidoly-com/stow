@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/lan"
 	"github.com/tidoly-com/stow/internal/store"
 )
@@ -97,10 +98,10 @@ func (w *Web) finishConnect(rw http.ResponseWriter, r *http.Request) {
 		data := map[string]any{"Title": "tidoly 연결"}
 		if err := w.ConnectBack(rw, r); err != nil {
 			log.Printf("web: connecting to tidoly from the browser: %v", err)
-			data["Problem"] = "tidoly 에 연결하지 못했습니다. tidoly stow 창에서 다시 해 주세요."
+			data["Problem"] = i18n.T(r.Context(), "tidoly 에 연결하지 못했습니다. tidoly stow 창에서 다시 해 주세요.")
 			rw.WriteHeader(http.StatusBadGateway)
 		}
-		w.render(rw, "connected-elsewhere", data)
+		w.render(rw, r, "connected-elsewhere", data)
 		return
 	}
 	if user, ok := w.User(r); ok {

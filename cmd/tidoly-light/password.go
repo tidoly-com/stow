@@ -14,7 +14,8 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/tidoly-com/stow/internal/immich"
+	"github.com/tidoly-com/stow/internal/account"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/install"
 	"github.com/tidoly-com/stow/internal/library"
 	"github.com/tidoly-com/stow/internal/store"
@@ -59,7 +60,7 @@ func setOwnerPassword(configFile, dataDir string) error {
 	if configFile != "" {
 		cfg, err := install.Load(configFile)
 		if err != nil || cfg.Data == "" {
-			return fmt.Errorf("설정 파일 %s 에 사진 폴더가 없습니다 — 설치를 마친 뒤에 하세요", configFile)
+			return errors.New(i18n.Tr(i18n.System(), "설정 파일 {0} 에 사진 폴더가 없습니다 — 설치를 마친 뒤에 하세요", configFile))
 		}
 		dataDir = cfg.Data
 	}
@@ -69,7 +70,7 @@ func setOwnerPassword(configFile, dataDir string) error {
 	}
 	db := filepath.Join(hidden, "stow.db")
 	if !exists(db) {
-		return fmt.Errorf("tidoly stow 를 찾지 못했습니다 (%s) — sudo 로 실행했는지 확인해 주세요", db)
+		return errors.New(i18n.Tr(i18n.System(), "tidoly stow 를 찾지 못했습니다 ({0}) — sudo 로 실행했는지 확인해 주세요", db))
 	}
 	st, err := store.Open(db)
 	if err != nil {
@@ -88,29 +89,29 @@ func setOwnerPassword(configFile, dataDir string) error {
 		}
 	}
 	if len(owners) == 0 {
-		return errors.New("아직 관리자 계정이 없습니다 — 브라우저에서 첫 계정을 만들어 주세요")
+		return errors.New(i18n.Tr(i18n.System(), "아직 관리자 계정이 없습니다 — 브라우저에서 첫 계정을 만들어 주세요"))
 	}
 	sort.Slice(owners, func(i, j int) bool { return owners[i].CreatedAt < owners[j].CreatedAt })
 	owner := owners[0]
-	fmt.Printf("관리자 %s 의 새 비밀번호를 정합니다.\n", owner.Email)
-	first, err := askPassword("새 비밀번호 (네 글자 이상): ")
+	fmt.Println(i18n.Tr(i18n.System(), "관리자 {0} 의 새 비밀번호를 정합니다.", owner.Email))
+	first, err := askPassword(i18n.Tr(i18n.System(), "새 비밀번호 (네 글자 이상): "))
 	if err != nil {
 		return err
 	}
-	again, err := askPassword("한 번 더: ")
+	again, err := askPassword(i18n.Tr(i18n.System(), "한 번 더: "))
 	if err != nil {
 		return err
 	}
 	if first != again {
-		return errors.New("두 번 넣은 비밀번호가 다릅니다 — 다시 해 주세요")
+		return errors.New(i18n.Tr(i18n.System(), "두 번 넣은 비밀번호가 다릅니다 — 다시 해 주세요"))
 	}
 	if len(first) < 4 || len(first) > 200 {
-		return errors.New("비밀번호는 네 글자 이상이어야 합니다")
+		return errors.New(i18n.Tr(i18n.System(), "비밀번호는 네 글자 이상이어야 합니다"))
 	}
-	if err := st.SetPassword(ctx, owner.ID, immich.HashPassword(first)); err != nil {
+	if err := st.SetPassword(ctx, owner.ID, account.HashPassword(first)); err != nil {
 		return err
 	}
-	fmt.Println("바꿨습니다. 집 안에서 이 서버의 로그인 주소와 새 비밀번호로 로그인하세요.")
+	fmt.Println(i18n.Tr(i18n.System(), "바꿨습니다. 집 안에서 이 서버의 로그인 주소와 새 비밀번호로 로그인하세요."))
 	return nil
 }
 

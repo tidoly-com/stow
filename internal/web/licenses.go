@@ -32,7 +32,7 @@ func (w *Web) licenses(rw http.ResponseWriter, r *http.Request, user store.User)
 		})
 	}
 	data["Files"], data["GoFiles"], data["GoNotices"] = files, goFiles, w.Licenses != ""
-	w.render(rw, "licenses", data)
+	w.render(rw, r, "licenses", data)
 }
 
 // licenseFiles serves the notices in LICENSES/ as plain text.

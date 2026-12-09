@@ -489,6 +489,41 @@ func TestCutUploadLeavesNothing(t *testing.T) {
 	}
 }
 
+// The app's deleteSyncAck (DELETE /sync/ack) forgets checkpoints, by type or all of them; a 404 there stops
+// the app's remote sync and leaves its timeline empty.
+func TestSyncAckDeleteStartsTypesOver(t *testing.T) {
+	e := start(t, t.TempDir(), newKey(t))
+	token := e.login("owner@example.com", "owner")
+	e.upload(token, "a.jpg", []byte("a"))
+	e.upload(token, "b.jpg", []byte("b"))
+	e.ackAll(token, e.sync(token))
+	if lines := e.sync(token); count(lines, "AssetV2") != 0 {
+		t.Fatalf("after ack: %d assets", count(lines, "AssetV2"))
+	}
+	if status, body := e.call("GET", "/api/sync/ack", token, nil); status != 200 || !strings.Contains(string(body), `"AssetV2|`) {
+		t.Fatalf("get acks: %d %s", status, body)
+	}
+	if status, _ := e.call("DELETE", "/api/sync/ack", token, map[string]any{"types": []string{"AssetV2"}}); status != 204 {
+		t.Fatalf("delete acks by type: %d", status)
+	}
+	lines := e.sync(token)
+	if count(lines, "AssetV2") != 2 || count(lines, "AuthUserV2") != 0 {
+		t.Fatalf("after deleting AssetV2: %d assets, %d users", count(lines, "AssetV2"), count(lines, "AuthUserV2"))
+	}
+	e.ackAll(token, lines)
+	if status, _ := e.call("DELETE", "/api/sync/ack", token, map[string]any{}); status != 204 {
+		t.Fatalf("delete all acks: %d", status)
+	}
+	if lines := e.sync(token); count(lines, "AssetV2") != 2 || count(lines, "AuthUserV2") != 1 {
+		t.Fatalf("after deleting all: %d assets, %d users", count(lines, "AssetV2"), count(lines, "AuthUserV2"))
+	}
+	res := e.do("DELETE", "/api/sync/ack", token, nil, "")
+	res.Body.Close()
+	if res.StatusCode != 204 {
+		t.Fatalf("delete with no body: %d", res.StatusCode)
+	}
+}
+
 func TestSyncSendsOnlyWhatIsNew(t *testing.T) {
 	e := start(t, t.TempDir(), newKey(t))
 	token := e.login("owner@example.com", "owner")
@@ -1233,7 +1268,7 @@ func TestOverHTTPSTheCookiesAreLockedToThisHost(t *testing.T) {
 	if c.Name != "__Host-stow_login" || !c.Secure || !c.HttpOnly || c.Path != "/" || c.Domain != "" {
 		t.Errorf("login cookie over https: %+v", c)
 	}
-	if got := api.cookieName(r, "stow_session"); got != "__Host-stow_session" {
+	if got := api.CookieName(r, "stow_session"); got != "__Host-stow_session" {
 		t.Errorf("session cookie name over https: %s", got)
 	}
 }
@@ -2042,8 +2077,8 @@ func TestNewPhotosGoToAnAddedLocationAndOldOnesStay(t *testing.T) {
 	}
 	// one person's photos can go somewhere else than everyone's
 	_, page = e.browse("/admin", owner)
-	account := regexp.MustCompile(`(?s)kid@example\.com</span><span class="dim">[^<]*</span></span>\s*<span class="acts"><form method="post" action="/admin/location" data-auto><input type="hidden" name="user" value="([0-9a-f-]{36})"`).FindStringSubmatch(page)
-	if account == nil || !strings.Contains(page, "owner@example.com</span>") {
+	account := regexp.MustCompile(`(?s)kid@example\.com\)?</b><span class="dim">[^<]*</span></span>\s*<span class="acts"><form method="post" action="/admin/location" data-auto><input type="hidden" name="user" value="([0-9a-f-]{36})"`).FindStringSubmatch(page)
+	if account == nil || !strings.Contains(page, "owner@example.com)</b>") {
 		t.Fatalf("the admin page must list both accounts: %s", page)
 	}
 	post(owner, "/admin/location", url.Values{"user": {account[1]}, "location": {"home"}})

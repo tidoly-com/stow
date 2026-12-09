@@ -83,6 +83,14 @@ code { font: .875rem ui-monospace, Menlo, Consolas, monospace; background: var(-
 .users .reset[open] > summary { display: none; }
 .users .reset form { display: flex; gap: 8px; }
 .users .new[hidden] { display: none; }
+.users form.drop { padding: 14px 20px 16px 76px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--danger-soft) 45%, var(--card)); font-size: .9375rem; }
+.users form.drop[hidden] { display: none; }
+.users form.drop p { margin: 0 0 10px; }
+.users .give { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
+.users .give input[type=radio] { flex: none; width: 18px; height: 18px; margin: 3px 0 0; padding: 0; accent-color: var(--primary); }
+.users .give .txt { flex: 1; min-width: 0; } .users .give .txt .dim { display: block; }
+.users .give select { width: auto; margin-left: 6px; height: 32px; }
+.users .drop .go { margin-top: 12px; display: flex; gap: 8px; }
 .users .new .fields { display: flex; flex-wrap: wrap; gap: 8px; }
 .users .new .fields input { flex: 1 1 160px; min-width: 0; }
 h2.with-act { display: flex; align-items: center; gap: 8px; }
@@ -151,6 +159,19 @@ th { color: var(--muted-foreground); font-weight: 500; }
 .side a { display: flex; align-items: center; gap: 16px; height: 48px; padding: 0 20px; border-radius: 0 var(--pill) var(--pill) 0; color: var(--foreground); font-weight: 500; }
 .side a:hover { background: var(--muted); }
 .side a[aria-current] { background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
+/* under a line of a space's menu: the pieces of what is open there (SubItem) */
+.side-sub { display: flex; flex-direction: column; margin: 2px 0 6px 30px; border-left: 1px solid var(--border); }
+.side .side-sub a { height: 34px; padding: 0 12px; font-size: .875rem; font-weight: 400; color: var(--muted-foreground); }
+.side .side-sub a.inner { padding-left: 24px; }
+.side .side-sub a.deeper { padding-left: 36px; }
+.side .side-sub a[aria-current] { color: var(--foreground); font-weight: 600; }
+.side .side-sub a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* with a second set of pages: a switch between it and the photos, above the menu of the side one is on */
+.spaces { display: flex; margin: 0 0 10px 12px; padding: 3px; border-radius: var(--pill); background: var(--muted); }
+.side .spaces a { flex: 1; justify-content: center; height: 36px; padding: 0; border-radius: var(--pill); font-size: .875rem; color: var(--muted-foreground); }
+.side .spaces a:hover { background: none; color: var(--foreground); }
+.side .spaces a[aria-current] { background: var(--card); color: var(--foreground); box-shadow: 0 1px 2px hsl(0 0% 0% / .1); }
+.edition { margin-left: 2px; padding: 0 7px; border: 1.5px solid currentColor; border-radius: var(--pill); font-size: .75rem; font-weight: 700; letter-spacing: 0; vertical-align: 3px; }
 /* at the foot of the menu, whatever its height: the licenses, the source, and who makes it */
 .side-foot { display: flex; flex-direction: column; gap: 0; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
 .side a.small { height: 32px; font-size: .8125rem; font-weight: 400; color: var(--muted-foreground); }
@@ -172,6 +193,8 @@ body.dropping::after { content: "여기에 놓으면 올립니다"; position: fi
 .tabs a { padding: 6px 16px; border-radius: var(--pill); color: var(--muted-foreground); font-size: .9375rem; font-weight: 500; }
 .tabs a:hover { background: var(--muted); }
 .tabs a[aria-current] { background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
+.trash-tabs { margin-bottom: 8px; }
+.trash-tabs small { margin-left: 2px; font-weight: 400; color: var(--muted-foreground); }
 
 /* photos in rows that fill the width; each keeps its shape (the script sets every cell's size) */
 .day h3 { display: flex; align-items: center; gap: 8px; height: 44px; margin-top: 12px; }
@@ -314,6 +337,7 @@ dialog { border: 0; padding: 0; }
 .viewer:focus { outline: none; }
 .viewer :focus-visible { outline: 1.5px solid hsl(0 0% 100% / .6); outline-offset: 0; } /* on black, for the keyboard only: thin and white */
 .viewer .grow { flex: 1; }
+.viewer .bar .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; color: #ccc; }
 .viewer .icon:hover, .viewer .button.quiet:hover { background: hsl(0 0% 100% / .14); }
 .viewer .button.quiet { color: #eee; border-color: hsl(0 0% 100% / .3); }
 .viewer [data-act=favorite][aria-pressed=true] { color: #ff6b81; }

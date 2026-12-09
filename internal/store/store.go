@@ -17,6 +17,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/tidoly-com/stow/internal/i18n"
 )
 
 const schema = `
@@ -213,6 +215,7 @@ var added = []string{
 	`users ADD COLUMN tidoly_at TEXT`,                     // first came in with tidoly's login — from outside, through the tunnel
 	`users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0`, // the owner shut tidoly's login for this person; at home the password still works
 	`memories ADD COLUMN gone INTEGER NOT NULL DEFAULT 0`, // its day is past: taken off the devices, kept here for which year it showed
+	`users ADD COLUMN lang TEXT NOT NULL DEFAULT ''`,      // the language this person last read the pages in; names what the server makes for them. '' is Korean
 }
 
 // ErrDuplicate means the owner already has a file with the same checksum.
@@ -332,6 +335,15 @@ func hashToken(token string) []byte {
 
 // ── users and sessions ──────────────────────────────────────────────────────────────────────────────────────
 
+// MayAddUser, when a build sets it, is asked before an account is made for someone new, given how many there
+// are already; an error keeps them out and is what they are told. The first account is always made.
+var MayAddUser func(ctx context.Context, have int) error
+
+// NoSeat is what UpsertUser answers when MayAddUser keeps someone out; Why is what they are told.
+type NoSeat struct{ Why string }
+
+func (e NoSeat) Error() string { return e.Why }
+
 // UpsertUser records what a ticket says about a person. The folder name is chosen once and kept.
 func (s *Store) UpsertUser(ctx context.Context, sub, email, name string, admin bool) (User, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -348,6 +360,17 @@ func (s *Store) UpsertUser(ctx context.Context, sub, email, name string, admin b
 		return User{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		if MayAddUser != nil {
+			var have int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&have); err != nil {
+				return User{}, err
+			}
+			if have > 0 {
+				if err := MayAddUser(ctx, have); err != nil {
+					return User{}, NoSeat{err.Error()}
+				}
+			}
+		}
 		dir, err := freeDir(ctx, tx, email)
 		if err != nil {
 			return User{}, err
@@ -362,6 +385,53 @@ func (s *Store) UpsertUser(ctx context.Context, sub, email, name string, admin b
 		return User{}, err
 	}
 	return u, tx.Commit()
+}
+
+// ErrUserHolds is why an account is not removed: photos are still theirs.
+var ErrUserHolds = i18n.Errorf("사진이 있는 계정은 지울 수 없습니다")
+
+// RemoveUser takes an account away: its sessions, and what of the photos' side is theirs without a photo in
+// it (an empty album, a memory, a link). An admin's account and one with photos stay. The folder named after
+// them is left on the disk, and someone coming in again with the same address gets a new account.
+func (s *Store) RemoveUser(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var admin bool
+	if err := tx.QueryRowContext(ctx, `SELECT is_admin FROM users WHERE id = ?`, id).Scan(&admin); err != nil {
+		return err
+	}
+	if admin {
+		return i18n.Errorf("관리자 계정은 지울 수 없습니다")
+	}
+	var photos int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM assets WHERE owner_id = ?`, id).Scan(&photos); err != nil {
+		return err
+	}
+	if photos > 0 {
+		return ErrUserHolds
+	}
+	for _, q := range []string{
+		`DELETE FROM sync_acks WHERE token_hash IN (SELECT token_hash FROM sessions WHERE user_id = ?)`,
+		`DELETE FROM sessions WHERE user_id = ?`,
+		`DELETE FROM memory_assets WHERE memory_id IN (SELECT id FROM memories WHERE owner_id = ?)`,
+		`DELETE FROM memories WHERE owner_id = ?`,
+		`DELETE FROM shared_link_assets WHERE link_id IN (SELECT id FROM shared_links WHERE owner_id = ?)`,
+		`DELETE FROM shared_links WHERE owner_id = ?`,
+		`DELETE FROM album_assets WHERE album_id IN (SELECT id FROM albums WHERE owner_id = ?)`,
+		`DELETE FROM albums WHERE owner_id = ?`,
+		`DELETE FROM faces WHERE owner_id = ?`,
+		`DELETE FROM persons WHERE owner_id = ?`,
+		`UPDATE locations SET owner_id = '' WHERE owner_id = ?`,
+		`DELETE FROM users WHERE id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return fmt.Errorf("remove user: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // freeDir turns an email into a folder name nobody else has.
@@ -705,6 +775,17 @@ func (s *Store) SetAck(ctx context.Context, token, kind string, seq int64) error
 	_, err := s.db.ExecContext(ctx, `INSERT INTO sync_acks (token_hash, type, seq) VALUES (?,?,?)
 		ON CONFLICT (token_hash, type) DO UPDATE SET seq = max(seq, excluded.seq)`, hashToken(token), kind, seq)
 	return err
+}
+
+// DeleteAcks forgets this session's checkpoints for the given kinds, so the next stream sends those records
+// again from the start.
+func (s *Store) DeleteAcks(ctx context.Context, token string, kinds []string) error {
+	for _, kind := range kinds {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM sync_acks WHERE token_hash = ? AND type = ?`, hashToken(token), kind); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) ResetAcks(ctx context.Context, token string) error {
@@ -2027,6 +2108,19 @@ func (s *Store) AutoAlbum(ctx context.Context, ownerID, kind, name string) (Albu
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE albums SET auto = ? WHERE id = ?`, kind, b.ID)
 	return b, err
+}
+
+// SetUserLang keeps the language a person reads the pages in.
+func (s *Store) SetUserLang(ctx context.Context, userID, lang string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET lang = ? WHERE id = ? AND lang != ?`, lang, userID, lang)
+	return err
+}
+
+// UserLang is the language a person last read the pages in, "" when they never did.
+func (s *Store) UserLang(ctx context.Context, userID string) string {
+	var lang string
+	s.db.QueryRowContext(ctx, `SELECT lang FROM users WHERE id = ?`, userID).Scan(&lang)
+	return lang
 }
 
 // HomeLocation, as a person's choice, means the data folder; the empty choice means "wherever the default is".

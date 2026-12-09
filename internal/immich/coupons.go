@@ -2,6 +2,7 @@ package immich
 
 import (
 	"context"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"time"
 
 	"github.com/tidoly-com/stow/internal/coupons"
@@ -47,7 +48,7 @@ func (s *Server) FindCoupon(ctx context.Context, assetID string) error {
 	if err != nil || !fresh {
 		return err
 	}
-	album, err := s.store.AutoAlbum(ctx, asset.OwnerID, "coupons", CouponAlbum)
+	album, err := s.store.AutoAlbum(ctx, asset.OwnerID, "coupons", i18n.Tr(s.store.UserLang(ctx, asset.OwnerID), CouponAlbum))
 	if err != nil {
 		return err
 	}

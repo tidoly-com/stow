@@ -16,12 +16,12 @@ import (
 
 func settingsDir() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Application Support", "tidoly-stow")
+	return filepath.Join(home, "Library", "Application Support", app.Dir)
 }
 
 func logsDir() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Logs", "tidoly-stow")
+	return filepath.Join(home, "Library", "Logs", app.Dir)
 }
 
 // binDir is where the server and its helpers are: inside the app, Contents/Resources/bin.

@@ -1,0 +1,88 @@
+{
+ "tidoly 에 연결해야 링크로 공유할 수 있습니다": "Connect to tidoly to share with a link",
+ "{0} 으로 업데이트했습니다.": "Updated to {0}.",
+ "{0}개 올림": {
+  "one": "{0} item uploaded",
+  "other": "{0} items uploaded"
+ },
+ "{0}개 올림, {1}개 실패": {
+  "one": "{0} item uploaded, {1} failed",
+  "other": "{0} items uploaded, {1} failed"
+ },
+ "{0}장 고름": {
+  "one": "{0} photo selected",
+  "other": "{0} photos selected"
+ },
+ "{0}장을 공유할까요? 이 서버를 쓰는 모든 사람이 보게 됩니다.": {
+  "one": "Share {0} photo? Everyone on this server will see it.",
+  "other": "Share {0} photos? Everyone on this server will see them."
+ },
+ "{0}장을 공유했습니다": {
+  "one": "Shared {0} photo",
+  "other": "Shared {0} photos"
+ },
+ "{0}장을 되살렸습니다": {
+  "one": "Restored {0} photo",
+  "other": "Restored {0} photos"
+ },
+ "{0}장을 앨범에 넣었습니다": {
+  "one": "Added {0} photo to the album",
+  "other": "Added {0} photos to the album"
+ },
+ "{0}장을 앨범에서 뺐습니다": {
+  "one": "Removed {0} photo from the album",
+  "other": "Removed {0} photos from the album"
+ },
+ "{0}장을 즐겨찾기에 넣었습니다": {
+  "one": "Added {0} photo to favorites",
+  "other": "Added {0} photos to favorites"
+ },
+ "{0}장을 휴지통으로 보낼까요? 다른 기기에서도 사라지고, 휴지통에서 되살릴 수 있습니다.": {
+  "one": "Move {0} photo to Trash? It will disappear from your other devices too. You can restore it from Trash.",
+  "other": "Move {0} photos to Trash? They will disappear from your other devices too. You can restore them from Trash."
+ },
+ "{0}장을 휴지통으로 보냈습니다": {
+  "one": "Moved {0} photo to Trash",
+  "other": "Moved {0} photos to Trash"
+ },
+ "{0}장의 공유를 풀었습니다": {
+  "one": "Unshared {0} photo",
+  "other": "Unshared {0} photos"
+ },
+ "공유 풀기": "Unshare",
+ "공유를 풀었습니다": "Unshared",
+ "공유하기": "Share",
+ "공유함": "Shared",
+ "공유했습니다": "Shared",
+ "공유했습니다. 이 서버를 쓰는 모든 사람이 봅니다": "Shared. Everyone on this server can see it",
+ "넣지 못함": "Couldn't add",
+ "다음": "Next",
+ "닫기": "Close",
+ "링크를 만들었습니다": "Link created",
+ "링크를 만들지 못했습니다": "Couldn't create the link",
+ "받기": "Download",
+ "복사하지 못했습니다": "Couldn't copy",
+ "복사하지 못했습니다 — 주소를 길게 눌러 복사해 주세요": "Couldn't copy — press and hold the link to copy it",
+ "복사했습니다": "Copied",
+ "브라우저에서 연결 중…": "Connecting in the browser…",
+ "비밀번호 보기": "Show password",
+ "비밀번호 숨기기": "Hide password",
+ "새 버전으로 바꿔 넣고 다시 여는 중입니다…": "Installing the new version and reopening…",
+ "업데이트하지 못했습니다. 잠시 뒤에 관리 화면에서 다시 해 주세요.": "Couldn't update. Please try again from Admin in a moment.",
+ "올리기": "Upload",
+ "올리는 중 {0}/{1}": "Uploading {0}/{1}",
+ "이 브라우저에서는 이 영상을 재생하지 못합니다": "This video can't be played in this browser",
+ "이 사진을 공유할까요? 이 서버를 쓰는 모든 사람이 보게 됩니다.": "Share this photo? Everyone on this server will see it.",
+ "이 사진을 휴지통으로 보낼까요? 다른 기기에서도 사라지고, 휴지통에서 되살릴 수 있습니다.": "Move this photo to Trash? It will disappear from your other devices too. You can restore it from Trash.",
+ "이 앨범에 넣음": "Added to this album",
+ "이 주소를 받은 사람은 로그인 없이 봅니다. 7일 뒤 닫히고, <a href=\"/links\">공유 링크</a>에서 기한 · 비밀번호를 바꾸거나 닫을 수 있습니다.": "Anyone with this link can view without signing in. It closes after 7 days. You can change the expiry and password or close it in <a href=\"/links\">Shared links</a>.",
+ "이미 있는 사진입니다": "This photo is already here",
+ "이전": "Previous",
+ "자신의 사진만 링크로 공유할 수 있습니다": "You can only share your own photos with a link",
+ "주소 복사": "Copy link",
+ "즐겨찾기함": "Added to favorites",
+ "폴더 읽는 중": "Reading folder",
+ "폴더에 사진이나 영상이 없습니다": "No photos or videos in this folder",
+ "하지 못했습니다. 잠시 뒤에 다시 해 주세요.": "Something went wrong. Please try again in a moment.",
+ "확대": "Zoom in"
+}

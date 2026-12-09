@@ -14,7 +14,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
   };
-  const failed = () => say("하지 못했습니다. 잠시 뒤에 다시 해 주세요.");
+  const failed = () => say(t("하지 못했습니다. 잠시 뒤에 다시 해 주세요."));
 
   // Rows that fill the width: photos are put in a row until it is full, then the row's height is set so
   // that they fit exactly, each keeping its shape. The last row of a group keeps the wished height. A
@@ -56,6 +56,16 @@
   document.querySelectorAll('[data-act="cancel-user"]').forEach((b) => b.addEventListener("click", () => {
     newUser.reset();
     newUser.hidden = true;
+  }));
+  // Admin: 계정 지우기 opens, under the row, what becomes of what the person holds.
+  document.querySelectorAll('[data-act="remove-user"]').forEach((b) => b.addEventListener("click", () => {
+    const drop = b.closest(".row").nextElementSibling;
+    if (drop && drop.matches("form.drop")) drop.hidden = false;
+  }));
+  document.querySelectorAll('[data-act="cancel-remove"]').forEach((b) => b.addEventListener("click", () => {
+    const drop = b.closest("form.drop");
+    drop.reset();
+    drop.hidden = true;
   }));
 
   // A folded group has no width to lay its photos out in until it is opened.
@@ -198,7 +208,7 @@
 
   // Uploading from this browser: the files go to the same door the phone app uses, one after another, so
   // that a large batch neither floods the server nor loses everything to one failure.
-  const picker = document.querySelector(".upload input");
+  const picker = document.querySelector(".upload:not([data-own]) input"); // data-own: the page uploads its own way
   if (picker) {
     const label = picker.closest(".upload"), text = label.querySelector("span");
     const send = async (files) => {
@@ -208,7 +218,7 @@
       let done = 0, added = 0, failed = 0;
       const ids = []; // new and already there: both are put where this page shows them
       for (const file of files) {
-        text.textContent = "올리는 중 " + (done + 1) + "/" + files.length;
+        text.textContent = t("올리는 중 {0}/{1}", done + 1, files.length);
         const form = new FormData(), when = new Date(file.lastModified || Date.now()).toISOString();
         form.append("fileCreatedAt", when);
         form.append("fileModifiedAt", when);
@@ -225,13 +235,13 @@
       let where = "";
       if (ids.length) {
         try {
-          if (album) { await post("/web/album", { album, id: ids }); where = " · 이 앨범에 넣음"; }
-          else if (show === "shared") { await post("/web/photos/share", { id: ids, on: 1 }); where = " · 공유함"; }
-          else if (show === "favorites") { await post("/web/photos/favorite", { id: ids, on: 1 }); where = " · 즐겨찾기함"; }
-        } catch (e) { where = " · 넣지 못함"; }
+          if (album) { await post("/web/album", { album, id: ids }); where = " · " + t("이 앨범에 넣음"); }
+          else if (show === "shared") { await post("/web/photos/share", { id: ids, on: 1 }); where = " · " + t("공유함"); }
+          else if (show === "favorites") { await post("/web/photos/favorite", { id: ids, on: 1 }); where = " · " + t("즐겨찾기함"); }
+        } catch (e) { where = " · " + t("넣지 못함"); }
       }
-      text.textContent = "올리기";
-      say((failed ? added + "개 올림, " + failed + "개 실패" : added ? added + "개 올림" : "이미 있는 사진입니다") + where);
+      text.textContent = t("올리기");
+      say((failed ? t("{0}개 올림, {1}개 실패", added, failed) : added ? t("{0}개 올림", added) : t("이미 있는 사진입니다")) + where);
       label.classList.remove("busy");
       picker.value = "";
       if (added || where) setTimeout(() => location.reload(), 2500); // give the small pictures a moment to be made
@@ -264,12 +274,12 @@
       // the entries must be taken now: the browser empties the list once this handler returns
       const entries = Array.from(e.dataTransfer.items || []).map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
       if (!entries.some((en) => en.isDirectory)) return send(e.dataTransfer.files);
-      text.textContent = "폴더 읽는 중";
+      text.textContent = t("폴더 읽는 중");
       (async () => {
         const files = [];
         for (const entry of entries) await walk(entry, files);
-        text.textContent = "올리기";
-        if (!files.length) return say("폴더에 사진이나 영상이 없습니다");
+        text.textContent = t("올리기");
+        if (!files.length) return say(t("폴더에 사진이나 영상이 없습니다"));
         send(files);
       })();
     });
@@ -296,12 +306,12 @@
   const refresh = () => {
     document.body.classList.toggle("picking", picked.size > 0);
     if (!bar) return;
-    bar.querySelector(".count").textContent = picked.size + "장 고름";
+    bar.querySelector(".count").textContent = t("{0}장 고름", picked.size);
     // someone else's photo among them: only what anyone may do stays. All shared already: offer to stop.
     const chosen = Array.from(picked, cellOf).filter(Boolean);
     document.body.classList.toggle("foreign", chosen.some((c) => c.classList.contains("theirs")));
     const share = bar.querySelector("[data-act=share] span");
-    if (share) share.textContent = chosen.length && chosen.every((c) => c.classList.contains("shared")) ? "공유 풀기" : "공유하기";
+    if (share) share.textContent = chosen.length && chosen.every((c) => c.classList.contains("shared")) ? t("공유 풀기") : t("공유하기");
   };
   const pick = (cell, on) => {
     if (on === undefined) on = !picked.has(cell.dataset.photo);
@@ -317,8 +327,22 @@
   const viewer = document.querySelector(".viewer");
   let current = null;
   let zoom = { s: 1, x: 0, y: 0 }; // how far in the photo is, and how far it has been moved, in the viewer
-  const neighbour = (step) => { const all = cells(); return all[all.indexOf(current) + step] || null; };
+  // pictures given from outside the photos (window.StowViewer.open): their list, and which is shown
+  let outside = null;
+  const neighbour = (step) => {
+    if (outside) { const i = outside.at + step; return i >= 0 && i < outside.items.length ? i : null; }
+    const all = cells();
+    return all[all.indexOf(current) + step] || null;
+  };
+  const shown = () => {
+    zoom = { s: 1, x: 0, y: 0 };
+    viewer.classList.remove("zoomed", "moving");
+    viewer.querySelectorAll(".step").forEach((b) => { b.hidden = neighbour(Number(b.dataset.step)) === null; });
+    if (!viewer.open) viewer.showModal();
+    viewer.focus(); // not the first button: opened by a click, it would show a focus ring for nothing
+  };
   const show = (cell) => {
+    if (outside) { if (cell !== null) showOutside(cell); return; }
     if (!cell || !viewer) return;
     fetch("/web/photo/" + cell.dataset.photo, { credentials: "same-origin" })
       .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
@@ -326,13 +350,32 @@
         current = cell;
         cell.scrollIntoView({ block: "center" });
         viewer.innerHTML = html;
-        zoom = { s: 1, x: 0, y: 0 };
-        viewer.classList.remove("zoomed", "moving");
-        viewer.querySelectorAll(".step").forEach((b) => { b.hidden = !neighbour(Number(b.dataset.step)); });
-        if (!viewer.open) viewer.showModal();
-        viewer.focus(); // not the first button: opened by a click, it would show a focus ring for nothing
+        shown();
       })
       .catch(() => {});
+  };
+  // a picture of the list given from outside, drawn here as a photo is: the same bar, stage and steps
+  const showOutside = (at) => {
+    const item = outside.items[at];
+    outside.at = at;
+    const icon = (name) => '<svg class="i" aria-hidden="true"><use href="/static/icons.svg#' + name + '"/></svg>';
+    viewer.innerHTML = '<div class="bar"><button class="icon" data-act="close" aria-label="' + t("닫기") + '">' + icon("back") + '</button><span class="title"></span><span class="grow"></span>'
+      + '<button class="icon" data-act="zoom" aria-label="' + t("확대") + '">' + icon("zoom") + '</button><a class="icon" download aria-label="' + t("받기") + '">' + icon("download") + "</a></div>"
+      + '<div class="stage"><button class="step" data-act="step" data-step="-1" aria-label="' + t("이전") + '">' + icon("prev") + '</button><img alt="" draggable="false">'
+      + '<button class="step" data-act="step" data-step="1" aria-label="' + t("다음") + '">' + icon("next") + "</button></div>";
+    viewer.querySelector(".title").textContent = item.name || "";
+    viewer.querySelector(".stage img").src = item.src;
+    const get = viewer.querySelector("a[download]");
+    if (item.download) { get.href = item.download; get.download = item.name || ""; } else get.remove();
+    shown();
+  };
+  // Other pages show their pictures in the same viewer: StowViewer.open([{src, name, download}], at)
+  window.StowViewer = {
+    open(items, at) {
+      if (!viewer || !items.length) return;
+      outside = { items, at: 0 };
+      showOutside(Math.min(Math.max(at || 0, 0), items.length - 1));
+    },
   };
   const step = (by) => show(neighbour(by));
 
@@ -354,22 +397,22 @@
       if (act === "favorite") post("/web/photos/favorite", { id: ids, on: 1 }).then(() => {
         ids.forEach((id) => { const c = cellOf(id); if (c) c.classList.add("fav"); });
         clear();
-        say(ids.length + "장을 즐겨찾기에 넣었습니다");
+        say(t("{0}장을 즐겨찾기에 넣었습니다", ids.length));
       }, failed);
       if (act === "share") {
-        const on = button.querySelector("span").textContent === "공유하기";
-        if (on && !confirm(ids.length + "장을 공유할까요? 이 서버를 쓰는 모든 사람이 보게 됩니다.")) return;
+        const on = button.querySelector("span").textContent === t("공유하기");
+        if (on && !confirm(t("{0}장을 공유할까요? 이 서버를 쓰는 모든 사람이 보게 됩니다.", ids.length))) return;
         post("/web/photos/share", on ? { id: ids, on: 1 } : { id: ids }).then(() => {
           if (!on && /show=shared/.test(location.search)) return location.reload();
           ids.forEach((id) => { const c = cellOf(id); if (c) c.classList.toggle("shared", on); });
           clear();
-          say(on ? ids.length + "장을 공유했습니다" : ids.length + "장의 공유를 풀었습니다");
+          say(on ? t("{0}장을 공유했습니다", ids.length) : t("{0}장의 공유를 풀었습니다", ids.length));
         }, failed);
       }
-      if (act === "delete" && confirm(ids.length + "장을 휴지통으로 보낼까요? 다른 기기에서도 사라지고, 휴지통에서 되살릴 수 있습니다."))
-        post("/web/photos/delete", { id: ids }).then(() => { drop(ids); say(ids.length + "장을 휴지통으로 보냈습니다"); }, failed);
-      if (act === "restore") post("/web/photos/restore", { id: ids }).then(() => { drop(ids); say(ids.length + "장을 되살렸습니다"); }, failed);
-      if (act === "unalbum") post("/web/album", { album: document.body.dataset.album, id: ids, remove: 1 }).then(() => { drop(ids); say(ids.length + "장을 앨범에서 뺐습니다"); }, failed);
+      if (act === "delete" && confirm(t("{0}장을 휴지통으로 보낼까요? 다른 기기에서도 사라지고, 휴지통에서 되살릴 수 있습니다.", ids.length)))
+        post("/web/photos/delete", { id: ids }).then(() => { drop(ids); say(t("{0}장을 휴지통으로 보냈습니다", ids.length)); }, failed);
+      if (act === "restore") post("/web/photos/restore", { id: ids }).then(() => { drop(ids); say(t("{0}장을 되살렸습니다", ids.length)); }, failed);
+      if (act === "unalbum") post("/web/album", { album: document.body.dataset.album, id: ids, remove: 1 }).then(() => { drop(ids); say(t("{0}장을 앨범에서 뺐습니다", ids.length)); }, failed);
       if (act === "download") { // one after another; the browser may ask once whether to allow several
         ids.forEach((id, i) => setTimeout(() => {
           const link = document.createElement("a");
@@ -395,7 +438,7 @@
     if (!link || !sheet) return;
     event.preventDefault();
     fetch(link.href, { credentials: "same-origin" }).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((text) => {
-      sheet.innerHTML = '<header><h2></h2><button type="button" class="icon" data-act="cancel" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></header><pre></pre>';
+      sheet.innerHTML = '<header><h2></h2><button type="button" class="icon" data-act="cancel" aria-label="' + t("닫기") + '"><svg class="i" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></header><pre></pre>';
       sheet.querySelector("h2").textContent = link.textContent;
       sheet.querySelector("pre").textContent = text;
       sheet.querySelector("[data-act=cancel]").addEventListener("click", () => sheet.close());
@@ -420,23 +463,23 @@
     });
   const makeLink = (fields) => {
     post("/web/links", fields).then((r) => r.json()).then(({ url }) => {
-      sheet.innerHTML = '<header><h2>링크를 만들었습니다</h2><button type="button" class="icon" data-act="cancel" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></header>'
-        + '<div class="address"><code></code><button type="button" class="button" data-act="copy"><svg class="i" aria-hidden="true"><use href="/static/icons.svg#copy"/></svg><span>주소 복사</span></button></div>'
-        + '<p class="dim">이 주소를 받은 사람은 로그인 없이 봅니다. 7일 뒤 닫히고, <a href="/links">공유 링크</a>에서 기한 · 비밀번호를 바꾸거나 닫을 수 있습니다.</p>';
+      sheet.innerHTML = '<header><h2>' + t("링크를 만들었습니다") + '</h2><button type="button" class="icon" data-act="cancel" aria-label="' + t("닫기") + '"><svg class="i" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></header>'
+        + '<div class="address"><code></code><button type="button" class="button" data-act="copy"><svg class="i" aria-hidden="true"><use href="/static/icons.svg#copy"/></svg><span>' + t("주소 복사") + '</span></button></div>'
+        + '<p class="dim">' + t('이 주소를 받은 사람은 로그인 없이 봅니다. 7일 뒤 닫히고, <a href="/links">공유 링크</a>에서 기한 · 비밀번호를 바꾸거나 닫을 수 있습니다.') + '</p>';
       sheet.querySelector("code").textContent = url;
       sheet.querySelector("[data-act=cancel]").addEventListener("click", () => sheet.close());
       const button = sheet.querySelector("[data-act=copy]");
-      button.addEventListener("click", () => copyText(url).then(() => { button.querySelector("span").textContent = "복사했습니다"; }, () => say("복사하지 못했습니다 — 주소를 길게 눌러 복사해 주세요")));
+      button.addEventListener("click", () => copyText(url).then(() => { button.querySelector("span").textContent = t("복사했습니다"); }, () => say(t("복사하지 못했습니다 — 주소를 길게 눌러 복사해 주세요"))));
       if (!sheet.open) sheet.showModal();
       clear();
-    }, (status) => say(status === 409 ? "tidoly 에 연결해야 링크로 공유할 수 있습니다" : status === 400 ? "자신의 사진만 링크로 공유할 수 있습니다" : "링크를 만들지 못했습니다"));
+    }, (status) => say(status === 409 ? t("tidoly 에 연결해야 링크로 공유할 수 있습니다") : status === 400 ? t("자신의 사진만 링크로 공유할 수 있습니다") : t("링크를 만들지 못했습니다")));
   };
   document.querySelectorAll("[data-link-album]").forEach((b) => b.addEventListener("click", () => makeLink({ album: b.dataset.linkAlbum })));
 
   const chooseAlbum = (ids) => {
     fetch("/web/albums", { credentials: "same-origin" }).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((html) => {
       sheet.innerHTML = html;
-      const put = (fields) => post("/web/album", Object.assign({ id: ids }, fields)).then(() => { sheet.close(); clear(); say(ids.length + "장을 앨범에 넣었습니다"); }, failed);
+      const put = (fields) => post("/web/album", Object.assign({ id: ids }, fields)).then(() => { sheet.close(); clear(); say(t("{0}장을 앨범에 넣었습니다", ids.length)); }, failed);
       sheet.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); put({ name: event.target.elements.name.value }); });
       sheet.querySelectorAll("[data-album]").forEach((b) => b.addEventListener("click", () => put({ album: b.dataset.album })));
       sheet.querySelector("[data-act=cancel]").addEventListener("click", () => sheet.close());
@@ -514,7 +557,7 @@
       post(share ? "/web/photos/share" : "/web/photos/favorite", on ? { id, on: 1 } : { id }).then(() => {
         if (!on && /show=(shared|favorites)/.test(location.search)) return location.reload(); // it no longer belongs on this tab
         cell.classList.toggle(mark, on);
-        if (share) say(on ? "공유했습니다. 이 서버를 쓰는 모든 사람이 봅니다" : "공유를 풀었습니다");
+        if (share) say(on ? t("공유했습니다. 이 서버를 쓰는 모든 사람이 봅니다") : t("공유를 풀었습니다"));
       }, failed);
       return;
     }
@@ -608,7 +651,7 @@
       motion.currentTime = 0;
       viewer.classList.add("moving");
       motion.onended = stopLive;
-      motion.play().catch(() => { stopLive(); say("이 브라우저에서는 이 영상을 재생하지 못합니다"); });
+      motion.play().catch(() => { stopLive(); say(t("이 브라우저에서는 이 영상을 재생하지 못합니다")); });
     };
     viewer.addEventListener("mouseover", (event) => { // resting the pointer on LIVE plays it, as pressing does
       if (event.target.closest("[data-act=live]") && !viewer.classList.contains("moving")) playLive();
@@ -632,10 +675,10 @@
         }
         case "share": {
           const on = button.getAttribute("aria-pressed") !== "true";
-          if (on && !confirm("이 사진을 공유할까요? 이 서버를 쓰는 모든 사람이 보게 됩니다.")) return;
+          if (on && !confirm(t("이 사진을 공유할까요? 이 서버를 쓰는 모든 사람이 보게 됩니다."))) return;
           post("/web/photos/share", on ? { id, on: 1 } : { id }).then(() => {
             button.setAttribute("aria-pressed", on);
-            say(on ? "공유했습니다" : "공유를 풀었습니다");
+            say(on ? t("공유했습니다") : t("공유를 풀었습니다"));
             if (cell) cell.classList.toggle("shared", on);
           }, failed);
           break;
@@ -643,7 +686,7 @@
         case "delete":
         case "restore": {
           const gone = button.dataset.act === "delete";
-          if (gone && !confirm("이 사진을 휴지통으로 보낼까요? 다른 기기에서도 사라지고, 휴지통에서 되살릴 수 있습니다.")) return;
+          if (gone && !confirm(t("이 사진을 휴지통으로 보낼까요? 다른 기기에서도 사라지고, 휴지통에서 되살릴 수 있습니다."))) return;
           const after = neighbour(1) || neighbour(-1);
           post(gone ? "/web/photos/delete" : "/web/photos/restore", { id }).then(() => {
             const flow = cell.parentElement;
@@ -676,6 +719,6 @@
       if (touchX !== null && zoom.s === 1 && Math.abs(moved) > 60 && !event.target.closest("video, .info")) step(moved < 0 ? 1 : -1);
       touchX = null;
     }, { passive: true });
-    viewer.addEventListener("close", () => { viewer.innerHTML = ""; current = null; }); // also stops a playing video
+    viewer.addEventListener("close", () => { viewer.innerHTML = ""; current = null; outside = null; }); // also stops a playing video
   }
 })();

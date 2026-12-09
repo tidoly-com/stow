@@ -13,12 +13,12 @@
     const eye = document.createElement("button");
     eye.type = "button";
     eye.className = "eye";
-    eye.setAttribute("aria-label", "비밀번호 보기");
+    eye.setAttribute("aria-label", t("비밀번호 보기"));
     eye.innerHTML = icon("eye");
     eye.addEventListener("click", () => {
       const shown = box.type === "text";
       box.type = shown ? "password" : "text";
-      eye.setAttribute("aria-label", shown ? "비밀번호 보기" : "비밀번호 숨기기");
+      eye.setAttribute("aria-label", shown ? t("비밀번호 보기") : t("비밀번호 숨기기"));
       eye.innerHTML = icon(shown ? "eye" : "eye-off");
       box.focus();
     });
@@ -50,12 +50,12 @@
         .then((s) => {
           if (s.version !== update.dataset.from) {
             at(steps.length);
-            end(`${s.version} 으로 업데이트했습니다.`);
+            end(t("{0} 으로 업데이트했습니다.", s.version));
           } else if (s.state === "failed" || down) {
-            end("업데이트하지 못했습니다. 잠시 뒤에 관리 화면에서 다시 해 주세요.");
+            end(t("업데이트하지 못했습니다. 잠시 뒤에 관리 화면에서 다시 해 주세요."));
           }
         }, () => {
-          if (!down) say.textContent = "새 버전으로 바꿔 넣고 다시 여는 중입니다…";
+          if (!down) say.textContent = t("새 버전으로 바꿔 넣고 다시 여는 중입니다…");
           down = true;
           at(1);
         });
@@ -72,7 +72,7 @@
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then(({ url }) => {
         window.stowOpen(location.origin + url);
-        link.textContent = "브라우저에서 연결 중…";
+        link.textContent = t("브라우저에서 연결 중…");
         const wait = setInterval(() => {
           fetch("/admin/tidoly/state", { credentials: "same-origin" }).then((r) => r.json()).then((s) => {
             if (s.connected) { clearInterval(wait); location.reload(); }
@@ -81,6 +81,36 @@
         setTimeout(() => clearInterval(wait), 10 * 60 * 1000);
       }, () => { location.href = link.href; }); // no link to be had: connect in this window, as before
   });
+
+  // A page of this server in a window of its own: in the app, one more window (stowWindow); in a browser, a
+  // new tab. ⌘-click (Ctrl-click) or a middle click on a link of this server asks it, as in a browser.
+  window.StowNewWindow = (url) => {
+    const to = new URL(url, location.href).href;
+    if (typeof window.stowWindow === "function") window.stowWindow(to);
+    else window.open(to, "_blank", "noopener");
+  };
+  const wantsWindow = (event) => event.metaKey || event.ctrlKey || event.button === 1;
+  const ownLink = (event) => {
+    const link = event.target.closest && event.target.closest("a[href]");
+    if (!link || typeof window.stowWindow !== "function") return null; // a browser does this itself
+    if (link.getAttribute("href").startsWith("#")) return null; // a page's own control, not a page to go to
+    const to = new URL(link.href, location.href);
+    return to.origin === location.origin && !link.hasAttribute("download") ? to : null;
+  };
+  document.addEventListener("click", (event) => {
+    if (!wantsWindow(event) || event.defaultPrevented) return;
+    const to = ownLink(event);
+    if (!to) return;
+    event.preventDefault();
+    window.StowNewWindow(to.href);
+  }, true);
+  document.addEventListener("auxclick", (event) => {
+    if (event.button !== 1 || event.defaultPrevented) return;
+    const to = ownLink(event);
+    if (!to) return;
+    event.preventDefault();
+    window.StowNewWindow(to.href);
+  }, true);
 
   // In the app's window (it gives the pages stowOpen), a link that leaves the server or asks for a new window
   // opens in the browser: the window has no address bar nor back button. In a browser, nothing changes.
@@ -110,7 +140,7 @@
     : oldWay(text);
   document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
     const label = b.querySelector("span") || b, before = label.textContent;
-    copy(b.dataset.copy).then(() => { label.textContent = "복사했습니다"; }, () => { label.textContent = "복사하지 못했습니다"; });
+    copy(b.dataset.copy).then(() => { label.textContent = t("복사했습니다"); }, () => { label.textContent = t("복사하지 못했습니다"); });
     setTimeout(() => { label.textContent = before; }, 1800);
   }));
 })();

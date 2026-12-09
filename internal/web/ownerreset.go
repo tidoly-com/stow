@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/store"
 )
 
@@ -82,9 +83,9 @@ func (w *Web) ownerReset(rw http.ResponseWriter, r *http.Request) {
 		password := r.FormValue("password")
 		switch {
 		case password != r.FormValue("again"):
-			data["Problem"] = "비밀번호 두 칸이 서로 다릅니다."
+			data["Problem"] = i18n.T(r.Context(), "비밀번호 두 칸이 서로 다릅니다.")
 		case w.SetPassword(r.Context(), owner.ID, password) != nil:
-			data["Problem"] = "비밀번호는 네 글자 이상이어야 합니다."
+			data["Problem"] = i18n.T(r.Context(), "비밀번호는 네 글자 이상이어야 합니다.")
 		default:
 			os.Remove(w.ResetFile) // good once
 			if err := w.LocalLogin(rw, r, owner.Email, password); err != nil {
@@ -96,7 +97,7 @@ func (w *Web) ownerReset(rw http.ResponseWriter, r *http.Request) {
 		}
 		rw.WriteHeader(http.StatusBadRequest)
 	}
-	w.render(rw, "owner-reset", data)
+	w.render(rw, r, "owner-reset", data)
 }
 
 // owner is the server's owner: the first account that runs it.
