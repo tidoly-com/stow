@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tidoly-com/stow/internal/i18n"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -35,7 +36,7 @@ var payload []byte
 
 func main() {
 	if err := install(); err != nil {
-		say("tidoly stow 를 설치하지 못했습니다.\n\n"+err.Error(), windows.MB_ICONERROR)
+		say(tr("tidoly stow 를 설치하지 못했습니다.")+"\n\n"+err.Error(), windows.MB_ICONERROR)
 		os.Exit(1)
 	}
 }
@@ -53,7 +54,7 @@ func install() error {
 	os.RemoveAll(fresh)
 	if err := unzip(payload, programs, fresh); err != nil {
 		os.RemoveAll(fresh)
-		return fmt.Errorf("풀지 못했습니다: %w", err)
+		return fmt.Errorf("%s: %w", tr("풀지 못했습니다"), err)
 	}
 
 	if _, err := os.Stat(dir); err == nil {
@@ -70,7 +71,7 @@ func install() error {
 		}
 		if err != nil {
 			os.RemoveAll(fresh)
-			return errors.New("떠 있는 tidoly stow 가 꺼지지 않습니다 — 작업 표시줄 오른쪽 트레이 아이콘에서 끝내기를 누른 뒤 다시 실행해 주세요")
+			return errors.New(tr("떠 있는 tidoly stow 가 꺼지지 않습니다 — 작업 표시줄 오른쪽 트레이 아이콘에서 끝내기를 누른 뒤 다시 실행해 주세요"))
 		}
 		defer os.RemoveAll(old)
 	}
@@ -153,10 +154,13 @@ func quiet(cmd *exec.Cmd) *exec.Cmd {
 	return cmd
 }
 
+// tr puts s into this computer's language (stow #11).
+func tr(s string, args ...any) string { return i18n.Tr(i18n.System(), s, args...) }
+
 func quoteSingle(s string) string { return strings.ReplaceAll(s, "'", "''") }
 
 func say(text string, icon uint32) {
 	t, _ := windows.UTF16PtrFromString(text)
-	c, _ := windows.UTF16PtrFromString("tidoly stow 설치")
+	c, _ := windows.UTF16PtrFromString(tr("tidoly stow 설치"))
 	windows.MessageBox(0, t, c, windows.MB_OK|icon)
 }

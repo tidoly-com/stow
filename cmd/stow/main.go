@@ -64,7 +64,7 @@ func main() {
 	cfgPath := filepath.Join(settingsDir(), "config.json")
 	bin, err := binDir()
 	if err != nil {
-		alert("stow 앱이 온전하지 않습니다: " + err.Error())
+		alert(tr("stow 앱이 온전하지 않습니다: {0}", err.Error()))
 		return
 	}
 	srv := &server{bin: bin, config: cfgPath, log: filepath.Join(logs, "server.log")}
@@ -83,7 +83,7 @@ func main() {
 			return
 		}
 		if !free() {
-			alert(fmt.Sprintf("다른 프로그램이 포트 %d 을 쓰고 있어 %s 를 띄울 수 없습니다.\n\n그 프로그램을 끈 뒤 다시 열어 주세요.", app.Port, app.Name))
+			alert(tr("다른 프로그램이 포트 {0} 을 쓰고 있어 {1} 를 띄울 수 없습니다.", app.Port, app.Name) + "\n\n" + tr("그 프로그램을 끈 뒤 다시 열어 주세요."))
 			return
 		}
 		serve(ctx, srv, atLogin)
@@ -110,7 +110,7 @@ func serve(ctx context.Context, srv *server, quiet bool) {
 			}
 			firstLogin(filepath.Dir(srv.config))
 		} else {
-			alert(app.Name + " 서버가 뜨지 않았습니다. 기록: " + srv.log)
+			alert(tr("{0} 서버가 뜨지 않았습니다. 기록: {1}", app.Name, srv.log))
 		}
 	}()
 }
@@ -299,18 +299,18 @@ func menu(ctx context.Context, srv *server, stop func()) {
 	go showInTray()
 	systray.SetTemplateIcon(menubarIcon, trayIcon())
 	systray.SetTooltip(app.Name)
-	open := systray.AddMenuItem("열기", app.Name+" 창을 엽니다")
-	browser := systray.AddMenuItem("브라우저에서 열기", "기본 브라우저에서 엽니다")
-	switchItem = systray.AddMenuItem("연결할 PC 바꾸기", "사진을 볼 PC 를 다시 고르거나, 이 PC 에 사진을 보관하도록 바꿉니다")
+	open := systray.AddMenuItem(tr("열기"), tr("{0} 창을 엽니다", app.Name))
+	browser := systray.AddMenuItem(tr("브라우저에서 열기"), tr("기본 브라우저에서 엽니다"))
+	switchItem = systray.AddMenuItem(tr("연결할 PC 바꾸기"), tr("사진을 볼 PC 를 다시 고르거나, 이 PC 에 사진을 보관하도록 바꿉니다"))
 	if !viewing() {
 		switchItem.Hide()
 	}
-	reset := systray.AddMenuItem("관리자 비밀번호 변경", "관리자 비밀번호를 잊었을 때: 이 PC 의 브라우저에서만 10분 안에 한 번 열리는 링크를 엽니다")
+	reset := systray.AddMenuItem(tr("관리자 비밀번호 변경"), tr("관리자 비밀번호를 잊었을 때: 이 PC 의 브라우저에서만 10분 안에 한 번 열리는 링크를 엽니다"))
 	if viewing() {
 		reset.Hide() // the photos, and their owner, are on the other PC
 	}
 	systray.AddSeparator()
-	quit := systray.AddMenuItem("끝내기", app.QuitHint)
+	quit := systray.AddMenuItem(tr("끝내기"), tr(app.QuitHint))
 	go func() {
 		for {
 			select {
@@ -320,7 +320,7 @@ func menu(ctx context.Context, srv *server, stop func()) {
 				openBrowser()
 			case <-switchItem.ClickedCh:
 				if !free() {
-					alert(fmt.Sprintf("다른 프로그램이 포트 %d 을 쓰고 있어 설치 화면을 열 수 없습니다.", app.Port))
+					alert(tr("다른 프로그램이 포트 {0} 을 쓰고 있어 설치 화면을 열 수 없습니다.", app.Port))
 					continue
 				}
 				if err := (install.Config{}).Save(srv.config); err != nil {
@@ -335,7 +335,7 @@ func menu(ctx context.Context, srv *server, stop func()) {
 				link, err := srv.ownerReset()
 				if err != nil {
 					log.Printf("owner reset: %v", err)
-					alert("링크를 만들지 못했습니다. " + app.Name + " 서버가 이 PC 에서 돌고 있는지 확인해 주세요.")
+					alert(tr("링크를 만들지 못했습니다. {0} 서버가 이 PC 에서 돌고 있는지 확인해 주세요.", app.Name))
 					continue
 				}
 				openURL(link)

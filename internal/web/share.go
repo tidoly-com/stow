@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/store"
 )
 
@@ -53,7 +54,7 @@ func shareHeaders(rw http.ResponseWriter) {
 func (w *Web) sharePage(rw http.ResponseWriter, r *http.Request) {
 	shareHeaders(rw)
 	if !w.linksOn() {
-		w.shareGone(rw)
+		w.shareGone(rw, r)
 		return
 	}
 	key := r.PathValue("key")
@@ -62,7 +63,7 @@ func (w *Web) sharePage(rw http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(rw, r.Body, 4<<10)
 		if err := w.Links.Unlock(rw, r, l, r.PostFormValue("password")); err != nil {
 			rw.WriteHeader(http.StatusForbidden)
-			w.render(rw, "share-password", map[string]any{"Title": "공유된 사진", "Key": key, "Wrong": true})
+			w.render(rw, r, "share-password", map[string]any{"Title": "공유된 사진", "Key": key, "Wrong": true})
 			return
 		}
 		http.Redirect(rw, r, "/share/"+key, http.StatusSeeOther)
@@ -70,11 +71,11 @@ func (w *Web) sharePage(rw http.ResponseWriter, r *http.Request) {
 	}
 	switch state {
 	case linkPassword:
-		w.render(rw, "share-password", map[string]any{"Title": "공유된 사진", "Key": key})
+		w.render(rw, r, "share-password", map[string]any{"Title": "공유된 사진", "Key": key})
 		return
 	case linkOpen:
 	default:
-		w.shareGone(rw)
+		w.shareGone(rw, r)
 		return
 	}
 	assets, err := w.Store.SharedLinkAssets(r.Context(), l, linkLimit)
@@ -98,8 +99,8 @@ func (w *Web) sharePage(rw http.ResponseWriter, r *http.Request) {
 		list[i].Key = l.Key
 	}
 	title := w.Store.LinkTitle(r.Context(), l)
-	w.render(rw, "share", map[string]any{"Title": or(title, "공유된 사진"), "Heading": title, "Owner": owner, "Total": len(assets),
-		"Until": untilText(l.ExpiresAt), "Days": days(list, assets, time.Now()), "Key": l.Key, "Download": l.AllowDownload, "Source": SourceURL})
+	w.render(rw, r, "share", map[string]any{"Title": or(title, "공유된 사진"), "Heading": title, "Owner": owner, "Total": len(assets),
+		"Until": untilText(i18n.Lang(r.Context()), l.ExpiresAt), "Days": days(i18n.Lang(r.Context()), list, assets, time.Now()), "Key": l.Key, "Download": l.AllowDownload, "Source": SourceURL})
 }
 
 // sharePhoto is one photo of a link, large, with the ones before and after it.
@@ -112,7 +113,7 @@ func (w *Web) sharePhoto(rw http.ResponseWriter, r *http.Request) {
 			http.Redirect(rw, r, "/share/"+key, http.StatusSeeOther)
 			return
 		}
-		w.shareGone(rw)
+		w.shareGone(rw, r)
 		return
 	}
 	assets, err := w.Store.SharedLinkAssets(r.Context(), l, linkLimit)
@@ -127,7 +128,7 @@ func (w *Web) sharePhoto(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if at < 0 {
-		w.shareGone(rw)
+		w.shareGone(rw, r)
 		return
 	}
 	a := assets[at]
@@ -140,14 +141,14 @@ func (w *Web) sharePhoto(rw http.ResponseWriter, r *http.Request) {
 		data["Next"] = assets[at+1].ID
 	}
 	if l.ShowMetadata {
-		data["When"], data["Where"], data["Camera"] = takenText(a), placeText(a), cameraText(a)
+		data["When"], data["Where"], data["Camera"] = takenText(i18n.Lang(r.Context()), a), placeText(a), cameraText(a)
 	}
-	w.render(rw, "share-photo", data)
+	w.render(rw, r, "share-photo", data)
 }
 
-func (w *Web) shareGone(rw http.ResponseWriter) {
+func (w *Web) shareGone(rw http.ResponseWriter, r *http.Request) {
 	rw.WriteHeader(http.StatusNotFound)
-	w.render(rw, "share-gone", map[string]any{"Title": "공유된 사진", "Source": SourceURL})
+	w.render(rw, r, "share-gone", map[string]any{"Title": "공유된 사진", "Source": SourceURL})
 }
 
 func or(s, otherwise string) string {
@@ -158,16 +159,19 @@ func or(s, otherwise string) string {
 }
 
 // untilText says until when a link opens, as a person would: "10월 24일까지"; "" for never.
-func untilText(expires string) string {
+func untilText(lang, expires string) string {
 	t, err := time.Parse(time.RFC3339Nano, expires)
 	if err != nil {
 		return ""
 	}
-	return t.Local().Format("1월 2일") + "까지"
+	if lang == i18n.Korean {
+		return t.Local().Format("1월 2일") + "까지"
+	}
+	return "until " + t.Local().Format("Jan 2")
 }
 
 // takenText is when a photo was taken, by the clock where it was taken.
-func takenText(a store.Asset) string {
+func takenText(lang string, a store.Asset) string {
 	at := stamp(a)
 	if len(at) < 16 {
 		return ""
@@ -176,7 +180,7 @@ func takenText(a store.Asset) string {
 	if err != nil {
 		return ""
 	}
-	return t.Format("2006년 1월 2일") + " (" + weekdays[t.Weekday()] + ") " + t.Format("15:04")
+	return i18n.Day(lang, t) + " " + t.Format("15:04")
 }
 
 func placeText(a store.Asset) string {
@@ -205,7 +209,7 @@ func cameraText(a store.Asset) string {
 // unless days says otherwise (0: never). It answers with the address and the link's id.
 func (w *Web) linkMake(rw http.ResponseWriter, r *http.Request, user store.User) {
 	if !w.linksOn() {
-		http.Error(rw, "tidoly 에 연결해야 링크로 공유할 수 있습니다", http.StatusConflict)
+		http.Error(rw, i18n.T(r.Context(), "tidoly 에 연결해야 링크로 공유할 수 있습니다"), http.StatusConflict)
 		return
 	}
 	photos := ids(r)
@@ -228,7 +232,7 @@ func (w *Web) linkMake(rw http.ResponseWriter, r *http.Request, user store.User)
 	}
 	l, err := w.Links.New(r.Context(), user, album, photos, l, "")
 	if errors.Is(err, sql.ErrNoRows) {
-		http.Error(rw, "자신의 사진 · 앨범만 링크로 공유할 수 있습니다", http.StatusBadRequest)
+		http.Error(rw, i18n.T(r.Context(), "자신의 사진 · 앨범만 링크로 공유할 수 있습니다"), http.StatusBadRequest)
 		return
 	}
 	if err != nil {
@@ -257,7 +261,7 @@ func (w *Web) linksPage(rw http.ResponseWriter, r *http.Request, user store.User
 	rows := make([]linkRow, len(links))
 	for i, l := range links {
 		n, _ := w.Store.SharedLinkAssets(r.Context(), l, linkLimit)
-		rows[i] = linkRow{ID: l.ID, Title: or(w.Store.LinkTitle(r.Context(), l), "사진 묶음"), Until: untilText(l.ExpiresAt), Count: len(n),
+		rows[i] = linkRow{ID: l.ID, Title: or(w.Store.LinkTitle(r.Context(), l), i18n.T(r.Context(), "사진 묶음")), Until: untilText(i18n.Lang(r.Context()), l.ExpiresAt), Count: len(n),
 			Album: l.AlbumID != "", Password: l.Password != "", Gone: l.Expired(now), Download: l.AllowDownload}
 		if w.linksOn() {
 			rows[i].Address = w.Links.Address(l)
@@ -268,7 +272,7 @@ func (w *Web) linksPage(rw http.ResponseWriter, r *http.Request, user store.User
 	}
 	data := w.frame(r.Context(), user, "공유 링크", "links")
 	data["Links"], data["On"], data["Made"] = rows, w.linksOn(), r.URL.Query().Get("made")
-	w.render(rw, "links", data)
+	w.render(rw, r, "links", data)
 }
 
 // linkChange ends a link (/links/{id}/delete) or changes it: its end, whether originals may be taken, its

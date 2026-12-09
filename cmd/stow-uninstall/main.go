@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"errors"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -26,7 +28,7 @@ func main() {
 	self, _ := os.Executable()
 	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "tidoly-stow")
 	if len(os.Args) == 1 { // as Settings → Apps or a double click starts it
-		if !ask("tidoly stow 를 이 PC 에서 지울까요?\n\n사진과 설정은 지우지 않습니다 — 다시 설치하면 그대로 이어집니다.") {
+		if !ask(tr("tidoly stow 를 이 PC 에서 지울까요?") + "\n\n" + tr("사진과 설정은 지우지 않습니다 — 다시 설치하면 그대로 이어집니다.")) {
 			return
 		}
 		// run from a copy, so that the app's folder can go
@@ -38,11 +40,11 @@ func main() {
 		}
 	}
 	if err := uninstall(dir); err != nil {
-		say("tidoly stow 를 다 지우지 못했습니다.\n\n"+err.Error(), windows.MB_ICONERROR)
+		say(tr("tidoly stow 를 다 지우지 못했습니다.")+"\n\n"+err.Error(), windows.MB_ICONERROR)
 	} else {
-		note := "tidoly stow 를 지웠습니다."
+		note := tr("tidoly stow 를 지웠습니다.")
 		if data := photos(); data != "" {
-			note += "\n\n사진은 " + data + " 에 그대로 있습니다."
+			note += "\n\n" + tr("사진은 {0} 에 그대로 있습니다.", data)
 		}
 		say(note, windows.MB_ICONINFORMATION)
 	}
@@ -69,7 +71,7 @@ func uninstall(dir string) error {
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("떠 있는 tidoly stow 가 꺼지지 않습니다 — 트레이 아이콘에서 끝내기를 누른 뒤 다시 지워 주세요")
+			return errors.New(tr("떠 있는 tidoly stow 가 꺼지지 않습니다 — 트레이 아이콘에서 끝내기를 누른 뒤 다시 지워 주세요"))
 		}
 	}
 	if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE); err == nil {
@@ -80,7 +82,7 @@ func uninstall(dir string) error {
 	registry.DeleteKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\tidoly-stow`)
 	os.Remove(filepath.Join(os.Getenv("APPDATA"), "tidoly-stow", "login-item")) // so that a new install opens at login again
 	if err := os.RemoveAll(gone); err != nil {
-		return fmt.Errorf("프로그램 폴더를 지우지 못했습니다: %s", gone)
+		return errors.New(tr("프로그램 폴더를 지우지 못했습니다: {0}", gone))
 	}
 	return nil
 }
@@ -109,15 +111,18 @@ func quiet(cmd *exec.Cmd) *exec.Cmd {
 	return cmd
 }
 
+// tr puts s into this computer's language (stow #11).
+func tr(s string, args ...any) string { return i18n.Tr(i18n.System(), s, args...) }
+
 func ask(text string) bool {
 	t, _ := windows.UTF16PtrFromString(text)
-	c, _ := windows.UTF16PtrFromString("tidoly stow 지우기")
+	c, _ := windows.UTF16PtrFromString(tr("tidoly stow 지우기"))
 	r, _ := windows.MessageBox(0, t, c, windows.MB_YESNO|windows.MB_ICONQUESTION)
 	return r == 6 // IDYES
 }
 
 func say(text string, icon uint32) {
 	t, _ := windows.UTF16PtrFromString(text)
-	c, _ := windows.UTF16PtrFromString("tidoly stow 지우기")
+	c, _ := windows.UTF16PtrFromString(tr("tidoly stow 지우기"))
 	windows.MessageBox(0, t, c, windows.MB_OK|icon)
 }

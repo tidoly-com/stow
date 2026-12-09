@@ -2,6 +2,7 @@ package immich
 
 import (
 	"context"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"path/filepath"
 	"strings"
 
@@ -46,7 +47,7 @@ func (s *Server) fileScreenshot(ctx context.Context, a store.Asset) error {
 	if err != nil || !fresh {
 		return err
 	}
-	album, err := s.store.AutoAlbum(ctx, a.OwnerID, "screenshots", ScreenshotAlbum)
+	album, err := s.store.AutoAlbum(ctx, a.OwnerID, "screenshots", i18n.Tr(s.store.UserLang(ctx, a.OwnerID), ScreenshotAlbum))
 	if err != nil {
 		return err
 	}

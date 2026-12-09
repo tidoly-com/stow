@@ -103,7 +103,9 @@ func (w *Web) Frame(ctx context.Context, user store.User, title, tab string) map
 }
 
 // Render draws the named template.
-func (w *Web) Render(rw http.ResponseWriter, name string, data any) { w.render(rw, name, data) }
+func (w *Web) Render(rw http.ResponseWriter, r *http.Request, name string, data any) {
+	w.render(rw, r, name, data)
+}
 
 // Fail answers with what went wrong in a way fit to show.
 func (w *Web) Fail(rw http.ResponseWriter, err error) { w.fail(rw, err) }

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/tidoly-com/stow/internal/i18n"
 )
 
 const schema = `
@@ -213,6 +215,7 @@ var added = []string{
 	`users ADD COLUMN tidoly_at TEXT`,                     // first came in with tidoly's login — from outside, through the tunnel
 	`users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0`, // the owner shut tidoly's login for this person; at home the password still works
 	`memories ADD COLUMN gone INTEGER NOT NULL DEFAULT 0`, // its day is past: taken off the devices, kept here for which year it showed
+	`users ADD COLUMN lang TEXT NOT NULL DEFAULT ''`,      // the language this person last read the pages in; names what the server makes for them. '' is Korean
 }
 
 // ErrDuplicate means the owner already has a file with the same checksum.
@@ -385,7 +388,7 @@ func (s *Store) UpsertUser(ctx context.Context, sub, email, name string, admin b
 }
 
 // ErrUserHolds is why an account is not removed: photos are still theirs.
-var ErrUserHolds = errors.New("사진이 있는 계정은 지울 수 없습니다")
+var ErrUserHolds = i18n.Errorf("사진이 있는 계정은 지울 수 없습니다")
 
 // RemoveUser takes an account away: its sessions, and what of the photos' side is theirs without a photo in
 // it (an empty album, a memory, a link). An admin's account and one with photos stay. The folder named after
@@ -401,7 +404,7 @@ func (s *Store) RemoveUser(ctx context.Context, id string) error {
 		return err
 	}
 	if admin {
-		return errors.New("관리자 계정은 지울 수 없습니다")
+		return i18n.Errorf("관리자 계정은 지울 수 없습니다")
 	}
 	var photos int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM assets WHERE owner_id = ?`, id).Scan(&photos); err != nil {
@@ -2105,6 +2108,19 @@ func (s *Store) AutoAlbum(ctx context.Context, ownerID, kind, name string) (Albu
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE albums SET auto = ? WHERE id = ?`, kind, b.ID)
 	return b, err
+}
+
+// SetUserLang keeps the language a person reads the pages in.
+func (s *Store) SetUserLang(ctx context.Context, userID, lang string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET lang = ? WHERE id = ? AND lang != ?`, lang, userID, lang)
+	return err
+}
+
+// UserLang is the language a person last read the pages in, "" when they never did.
+func (s *Store) UserLang(ctx context.Context, userID string) string {
+	var lang string
+	s.db.QueryRowContext(ctx, `SELECT lang FROM users WHERE id = ?`, userID).Scan(&lang)
+	return lang
 }
 
 // HomeLocation, as a person's choice, means the data folder; the empty choice means "wherever the default is".

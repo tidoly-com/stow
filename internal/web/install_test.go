@@ -283,3 +283,28 @@ func TestInstallAloneSpeaksOfWhatItKeeps(t *testing.T) {
 		t.Fatalf("the folder page speaks of the photos:\n%s", page)
 	}
 }
+
+// The setup in English has no Korean left (stow #9): a browser that reads English is asked in English.
+func TestInstallInEnglish(t *testing.T) {
+	dir := t.TempDir()
+	in := &Install{Config: filepath.Join(dir, "config.json"), Suggest: filepath.Join(dir, "Pictures", "stow"), Done: func() {}}
+	srv := httptest.NewServer(in.Handler())
+	defer srv.Close()
+	earlier := filepath.Join(dir, "old")
+	os.MkdirAll(filepath.Join(earlier, ".stow"), 0o755)
+	for _, path := range []string{"/install", "/install/folder", "/install/folder?at=", "/install/folder?at=" + url.QueryEscape(earlier), "/install/connect", "/install/prepare"} {
+		req, _ := http.NewRequest("GET", srv.URL+path, nil)
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.ContainsFunc(line, func(r rune) bool { return r >= '가' && r <= '힣' }) {
+				t.Errorf("%s: %.200s", path, strings.TrimSpace(line))
+			}
+		}
+	}
+}

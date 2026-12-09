@@ -59,13 +59,13 @@ func TestConfigRoundTrip(t *testing.T) {
 }
 
 func TestInvite(t *testing.T) {
-	home := Invite("http://192.168.0.10:30891", "mom@example.com", false)
+	home := Invite("ko", "http://192.168.0.10:30891", "mom@example.com", false)
 	for _, want := range []string{"Immich", "http://192.168.0.10:30891", "mom@example.com", "비밀번호는 따로", "집 와이파이"} {
 		if !strings.Contains(home, want) {
 			t.Errorf("home invite lacks %q:\n%s", want, home)
 		}
 	}
-	away := Invite("https://demo.stow.tidoly.app", "", true)
+	away := Invite("ko", "https://demo.stow.tidoly.app", "", true)
 	if strings.Contains(away, "와이파이") || !strings.Contains(away, "Login with tidoly") {
 		t.Errorf("tunnel invite:\n%s", away)
 	}

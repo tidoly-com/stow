@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tidoly-com/stow/internal/backup"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/lan"
 	"github.com/tidoly-com/stow/internal/store"
 )
@@ -41,16 +42,16 @@ func (w *Web) adminBackup(rw http.ResponseWriter, r *http.Request, user store.Us
 	dir := strings.TrimSpace(r.FormValue("path"))
 	if name := strings.TrimSpace(r.FormValue("name")); name != "" && dir != "" {
 		if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
-			w.adminPage(rw, r, user, "새 폴더 이름에는 / 와 \\ 를 쓸 수 없습니다: "+name, http.StatusBadRequest)
+			w.adminPage(rw, r, user, i18n.T(r.Context(), "새 폴더 이름에는 / 와 \\ 를 쓸 수 없습니다: {0}", name), http.StatusBadRequest)
 			return
 		}
 		dir = filepath.Join(dir, name)
 	}
 	switch err := w.Backup.SetPlace(r.Context(), dir); {
 	case errors.Is(err, backup.ErrSameDisk):
-		w.adminPage(rw, r, user, "데이터와 같은 디스크입니다 — 디스크가 고장 나면 백업도 같이 잃습니다. 다른 디스크(외장 디스크 · NAS)의 폴더를 골라 주세요: "+dir, http.StatusBadRequest)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "데이터와 같은 디스크입니다 — 디스크가 고장 나면 백업도 같이 잃습니다. 다른 디스크(외장 디스크 · NAS)의 폴더를 골라 주세요: {0}", dir), http.StatusBadRequest)
 	case err != nil:
-		w.adminPage(rw, r, user, "이 폴더에는 백업할 수 없습니다. 전체 경로인지, 디스크가 연결되어 있고 쓸 수 있는지 확인해 주세요: "+dir, http.StatusBadRequest)
+		w.adminPage(rw, r, user, i18n.T(r.Context(), "이 폴더에는 백업할 수 없습니다. 전체 경로인지, 디스크가 연결되어 있고 쓸 수 있는지 확인해 주세요: {0}", dir), http.StatusBadRequest)
 	default:
 		http.Redirect(rw, r, "/admin#backup", http.StatusSeeOther)
 	}
