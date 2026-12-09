@@ -15,7 +15,7 @@
 <div class="who">{{with .User.Name}}<b>{{.}}</b><br>{{end}}{{.User.Email}}</div>
 {{if not .Alone}}<a href="/status">{{t "폰 연결 · 상태"}}</a><a href="/links">{{t "공유 링크"}}</a>{{end}}{{range .MeMenu}}<a href="{{.Link}}"{{if eq .Tab $.Tab}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}<a href="/help">{{t "도움말"}}</a><a href="/me/password">{{t "비밀번호 바꾸기"}}</a>
 <div class="theme" role="group" aria-label="{{t "화면"}}"><span>{{t "화면"}}</span><button type="button" data-theme-set="system">{{t "시스템"}}</button><button type="button" data-theme-set="light">{{t "밝게"}}</button><button type="button" data-theme-set="dark">{{t "어둡게"}}</button></div>
-<div class="theme" role="group" aria-label="Language"><span>{{t "언어"}}</span><button type="button" data-lang-set="ko" aria-pressed="{{eq lang "ko"}}" lang="ko">한국어</button><button type="button" data-lang-set="en" aria-pressed="{{eq lang "en"}}" lang="en">English</button></div>
+<div class="theme" role="group" aria-label="Language"><span>{{t "언어"}}</span><button type="button" data-lang-set="auto" aria-pressed="false" title="{{t "이 기기의 언어"}}">{{t "자동"}}</button><button type="button" data-lang-set="ko" aria-pressed="false" lang="ko">한국어</button><button type="button" data-lang-set="en" aria-pressed="false" lang="en">English</button></div>
 <form method="post" action="/logout"><button>{{t "로그아웃"}}</button></form>
 </div></details>
 </header>

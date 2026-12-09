@@ -190,10 +190,28 @@ func FromRequest(r *http.Request) string {
 	return "en"
 }
 
-// Middleware carries the language of each request in its context.
+// Middleware carries the language of each request in its context. A page asked for with ?lang=en keeps
+// that language on the device, as the account menu does, and ?lang=auto forgets it — so the app's window
+// opens in the language chosen in the tray.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Add("Vary", "Accept-Language, Cookie")
+		if l := r.URL.Query().Get("lang"); l == "auto" || Known(l) {
+			kept := r.Cookies() // the session and the rest stay; only the language is put anew
+			r = r.Clone(r.Context())
+			r.Header.Del("Cookie")
+			for _, c := range kept {
+				if c.Name != Cookie {
+					r.AddCookie(c)
+				}
+			}
+			if l == "auto" {
+				http.SetCookie(rw, &http.Cookie{Name: Cookie, Path: "/", MaxAge: -1})
+			} else {
+				http.SetCookie(rw, &http.Cookie{Name: Cookie, Value: l, Path: "/", MaxAge: 365 * 24 * 3600, SameSite: http.SameSiteLaxMode})
+				r.AddCookie(&http.Cookie{Name: Cookie, Value: l})
+			}
+		}
 		next.ServeHTTP(rw, r.WithContext(With(r.Context(), FromRequest(r))))
 	})
 }

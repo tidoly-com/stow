@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -113,6 +114,9 @@ func TestLanguageFilesHoldOnlySentencesInUse(t *testing.T) {
 		})
 	}
 	all := code.String()
+	if all == "" {
+		t.Skip("the source is not here") // a test binary carried to another machine
+	}
 	for lang, words := range catalog {
 		for k := range words {
 			if !strings.Contains(all, k) && !strings.Contains(all, strings.NewReplacer(`"`, `\"`, `\`, `\\`, "\n", `\n`).Replace(k)) {
@@ -147,5 +151,48 @@ func TestTextIsPutIntoTheReadersLanguage(t *testing.T) {
 	at := time.Date(2026, 10, 14, 15, 4, 0, 0, time.Local)
 	if Moment(at).In(Korean) != "10월 14일 15:04" || Moment(at).In("en") != "Oct 14, 15:04" {
 		t.Errorf("%s / %s", Moment(at).In(Korean), Moment(at).In("en"))
+	}
+}
+
+// The tray opens the window with ?lang=: it is kept on the device, and the session cookie is left alone.
+func TestLangInTheAddressIsKept(t *testing.T) {
+	var got, session string
+	h := Middleware(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		got = Lang(r.Context())
+		if c, err := r.Cookie("stow_session"); err == nil {
+			session = c.Value
+		}
+	}))
+	for _, c := range []struct{ query, cookie, want, set string }{
+		{"?lang=en", Cookie + "=ko; stow_session=s1", "en", "en"},
+		{"?lang=auto", Cookie + "=en; stow_session=s1", Korean, ""},
+		{"?lang=xx", Cookie + "=en; stow_session=s1", "en", "none"},
+	} {
+		r := httptest.NewRequest("GET", "/"+c.query, nil)
+		r.Header.Set("Cookie", c.cookie)
+		rw := httptest.NewRecorder()
+		got, session = "", ""
+		h.ServeHTTP(rw, r)
+		set := "none"
+		for _, k := range rw.Result().Cookies() {
+			if k.Name == Cookie {
+				set = k.Value
+			}
+		}
+		if got != c.want || session != "s1" || set != c.set {
+			t.Errorf("%s: %s (session %q), cookie set %q; want %s, %q", c.query, got, session, set, c.want, c.set)
+		}
+	}
+}
+
+func TestTheTraysChoiceWins(t *testing.T) {
+	defer Choose("")
+	Choose("en")
+	if System() != "en" {
+		t.Errorf("chosen English: %s", System())
+	}
+	Choose("xx")
+	if System() != system() {
+		t.Errorf("an unknown choice: %s", System())
 	}
 }

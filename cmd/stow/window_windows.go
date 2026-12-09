@@ -45,6 +45,7 @@ func showWindow(url string) {
 	})
 	w.Bind("stowOpen", openOutside)          // links that leave the server: the browser, not this window
 	w.Bind("stowWindow", anotherWindow(url)) // a page of this server in one more window
+	w.Bind("stowLanguage", saveLanguage)     // the account menu's 언어: the tray's too
 	if answers(url) {
 		w.Navigate(url)
 	} else { // the server is still coming up: say so, then go

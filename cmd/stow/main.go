@@ -36,10 +36,12 @@ import (
 	"time"
 
 	"fyne.io/systray"
+	"github.com/tidoly-com/stow/internal/i18n"
 	"github.com/tidoly-com/stow/internal/install"
 )
 
 func main() {
+	i18n.ChooseFrom(languageFile()) // the menu's 언어, for every process of the app: the tray, the window
 	if len(os.Args) == 3 && os.Args[1] == "--window" {
 		showWindow(os.Args[2])
 		return
@@ -309,8 +311,29 @@ func menu(ctx context.Context, srv *server, stop func()) {
 	if viewing() {
 		reset.Hide() // the photos, and their owner, are on the other PC
 	}
+	language := languageMenu()
 	systray.AddSeparator()
 	quit := systray.AddMenuItem(tr("끝내기"), tr(app.QuitHint))
+	words := []struct {
+		item           *systray.MenuItem
+		title, tooltip func() string
+	}{
+		{open, func() string { return tr("열기") }, func() string { return tr("{0} 창을 엽니다", app.Name) }},
+		{browser, func() string { return tr("브라우저에서 열기") }, func() string { return tr("기본 브라우저에서 엽니다") }},
+		{switchItem, func() string { return tr("연결할 PC 바꾸기") }, func() string {
+			return tr("사진을 볼 PC 를 다시 고르거나, 이 PC 에 사진을 보관하도록 바꿉니다")
+		}},
+		{reset, func() string { return tr("관리자 비밀번호 변경") }, func() string {
+			return tr("관리자 비밀번호를 잊었을 때: 이 PC 의 브라우저에서만 10분 안에 한 번 열리는 링크를 엽니다")
+		}},
+		{quit, func() string { return tr("끝내기") }, func() string { return tr(app.QuitHint) }},
+	}
+	language.retitle = func() { // the menu says itself again in the language just chosen
+		for _, w := range words {
+			w.item.SetTitle(w.title())
+			w.item.SetTooltip(w.tooltip())
+		}
+	}
 	go func() {
 		for {
 			select {

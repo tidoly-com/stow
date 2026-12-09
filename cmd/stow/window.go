@@ -46,7 +46,11 @@ func openWindowAt(path string, again bool) {
 		return
 	}
 	// on the home network address, not localhost: a link copied in the window must work on the family's phones
-	cmd := exec.Command(self, "--window", address()+path)
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	cmd := exec.Command(self, "--window", address()+path+sep+"lang="+pageLanguage())
 	if err := cmd.Start(); err != nil {
 		openBrowser()
 		return
@@ -64,6 +68,13 @@ func openWindowAt(path string, again bool) {
 			windowClosed()
 		}
 	}()
+}
+
+// windowOpen says whether the window is open.
+func windowOpen() bool {
+	window.mu.Lock()
+	defer window.mu.Unlock()
+	return window.cmd != nil
 }
 
 // closeWindow closes the window with the app.

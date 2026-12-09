@@ -25,6 +25,7 @@ import (
 )
 
 func main() {
+	i18n.ChooseFrom(filepath.Join(os.Getenv("APPDATA"), "tidoly-stow", "language")) // as chosen in the tray
 	self, _ := os.Executable()
 	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "tidoly-stow")
 	if len(os.Args) == 1 { // as Settings → Apps or a double click starts it

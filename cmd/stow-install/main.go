@@ -35,6 +35,7 @@ import (
 var payload []byte
 
 func main() {
+	i18n.ChooseFrom(filepath.Join(os.Getenv("APPDATA"), "tidoly-stow", "language")) // as chosen in the tray
 	if err := install(); err != nil {
 		say(tr("tidoly stow 를 설치하지 못했습니다.")+"\n\n"+err.Error(), windows.MB_ICONERROR)
 		os.Exit(1)

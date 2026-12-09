@@ -33,6 +33,7 @@
  "설정 파일 {0} 에 사진 폴더가 없습니다 — 설치를 마친 뒤에 하세요": "The settings file {0} names no photo folder — finish the setup first",
  "아직 관리자 계정이 없습니다 — 브라우저에서 첫 계정을 만들어 주세요": "There is no admin account yet — create the first account in a browser",
  "연결할 PC 바꾸기": "Change which PC to connect to",
+ "이 PC 의 언어": "This PC's language",
  "트레이에서 폰 사진을 받습니다. 끄려면 트레이 아이콘 → 끝내기.": "Keeps receiving your phone's photos from the tray. To stop it: tray icon → Quit.",
  "풀지 못했습니다": "Could not unpack",
  "프로그램 폴더를 지우지 못했습니다: {0}": "Could not remove the program folder: {0}",
